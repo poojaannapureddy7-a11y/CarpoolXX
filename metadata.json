@@ -1,0 +1,6 @@
+{
+  "name": "CarpoolX - Smart Ride-Sharing Platform",
+  "description": "An intelligent, database-driven carpooling and mobility-tech platform connecting Bengaluru commuters with safe transactional ride booking, route matching, and multi-role operations.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
