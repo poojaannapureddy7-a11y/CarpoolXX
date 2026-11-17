@@ -177,7 +177,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentView, onNavigate }) => {
           ) : (
             <div className="flex items-center gap-2">
               <button
-                onClick={openLoginModal}
+                onClick={() => openLoginModal()}
                 className="px-3.5 py-1.5 text-xs font-medium text-slate-300 hover:text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
                 Sign In

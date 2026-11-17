@@ -76,7 +76,7 @@ export const api = {
     pickupLng?: number;
     dropoffLat?: number;
     dropoffLng?: number;
-  }): Promise<{ rides: Ride[]; total: number }> => {
+  }): Promise<{ rides: Ride[]; total: number; matchType?: string; matchBanner?: string | null }> => {
     const query = new URLSearchParams();
     if (params?.origin) query.set('origin', params.origin);
     if (params?.destination) query.set('destination', params.destination);

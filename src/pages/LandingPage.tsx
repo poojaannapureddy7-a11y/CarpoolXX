@@ -4,7 +4,6 @@ import { HowItWorks } from '../components/landing/HowItWorks.tsx';
 import { SmartMatchingShowcase } from '../components/landing/SmartMatchingShowcase.tsx';
 import { BengaluruCorridors } from '../components/landing/BengaluruCorridors.tsx';
 import { StatsAndProof } from '../components/landing/StatsAndProof.tsx';
-import { BengaluruMap } from '../components/map/BengaluruMap.tsx';
 import { Footer } from '../components/common/Footer.tsx';
 import { ArrowRight, ShieldCheck, Database, Zap, Leaf } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
@@ -15,7 +14,7 @@ interface LandingPageProps {
 }
 
 export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate, onOpenPublishModal }) => {
-  const { openRegisterModal, openSqlWorkbench } = useAuth();
+  const { openSqlWorkbench } = useAuth();
 
   const handleHeroSearch = (origin: string, destination: string, seats: number) => {
     onNavigate('explore', { origin, destination, seats });
@@ -33,32 +32,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate, onOpenPubl
       {/* 2. How It Works */}
       <HowItWorks />
 
-      {/* 3. Interactive Bengaluru Map Section */}
-      <section className="py-20 bg-[#060A14] border-b border-slate-800/80">
-        <div className="max-w-7xl mx-auto px-6">
-          <div className="text-center max-w-2xl mx-auto mb-12">
-            <p className="text-xs font-semibold text-cyan-400 uppercase tracking-wider mb-2">
-              Geospatial Telemetry
-            </p>
-            <h2 className="text-3xl sm:text-4xl font-extrabold text-white tracking-tight">
-              Interactive Bengaluru Mobility Map
-            </h2>
-            <p className="text-sm text-slate-400 mt-2">
-              Explore dynamic traffic conditions, intermediate pick-up hubs, and real-time carpool corridors across the city.
-            </p>
-          </div>
-
-          <BengaluruMap onSelectCorridor={handleCorridorSelect} />
-        </div>
-      </section>
-
-      {/* 4. Smart Matching Showcase */}
+      {/* 3. Smart Matching Showcase */}
       <SmartMatchingShowcase />
 
-      {/* 5. Bengaluru Corridors */}
+      {/* 4. Bengaluru Corridors */}
       <BengaluruCorridors onSelectCorridor={handleCorridorSelect} />
 
-      {/* 6. Benefits of Shared Mobility */}
+      {/* 5. Benefits of Shared Mobility */}
       <section className="py-20 bg-[#080E1C] border-b border-slate-800/80">
         <div className="max-w-7xl mx-auto px-6">
           <div className="text-center max-w-2xl mx-auto mb-14">
@@ -71,32 +51,32 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate, onOpenPubl
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            <div className="p-6 rounded-2xl bg-[#0D1628] border border-slate-800 space-y-3">
-              <div className="w-10 h-10 rounded-xl bg-blue-600/20 text-cyan-400 flex items-center justify-center">
+            <div className="p-6 rounded-2xl bg-gradient-to-b from-[#0F1B35] to-[#0B1325] border border-cyan-500/20 hover:border-cyan-400/50 transition-all space-y-3 shadow-lg">
+              <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-blue-600/30 to-cyan-500/30 border border-cyan-400/30 text-cyan-300 flex items-center justify-center">
                 <Zap className="w-5 h-5" />
               </div>
               <h3 className="text-base font-bold text-white">Save Up to 60% Commute Cost</h3>
-              <p className="text-xs text-slate-400 leading-relaxed">
+              <p className="text-xs text-slate-300 leading-relaxed">
                 Split fuel and toll expenses transparently. Daily solo cab expenses of ₹900 drop to ₹180 along the Hosur Road elevated expressway.
               </p>
             </div>
 
-            <div className="p-6 rounded-2xl bg-[#0D1628] border border-slate-800 space-y-3">
-              <div className="w-10 h-10 rounded-xl bg-emerald-600/20 text-emerald-400 flex items-center justify-center">
+            <div className="p-6 rounded-2xl bg-gradient-to-b from-[#0E212B] to-[#0B1325] border border-emerald-500/20 hover:border-emerald-400/50 transition-all space-y-3 shadow-lg">
+              <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-emerald-600/30 to-teal-500/30 border border-emerald-400/30 text-emerald-300 flex items-center justify-center">
                 <Leaf className="w-5 h-5" />
               </div>
               <h3 className="text-base font-bold text-white">Green & Clean Commutes</h3>
-              <p className="text-xs text-slate-400 leading-relaxed">
+              <p className="text-xs text-slate-300 leading-relaxed">
                 Prioritizes electric vehicles (EVs) and high-occupancy crossovers. Each full carpool prevents over 140 kg of greenhouse gases monthly.
               </p>
             </div>
 
-            <div className="p-6 rounded-2xl bg-[#0D1628] border border-slate-800 space-y-3">
-              <div className="w-10 h-10 rounded-xl bg-cyan-600/20 text-cyan-300 flex items-center justify-center">
+            <div className="p-6 rounded-2xl bg-gradient-to-b from-[#171838] to-[#0B1325] border border-violet-500/20 hover:border-violet-400/50 transition-all space-y-3 shadow-lg">
+              <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-indigo-600/30 to-violet-500/30 border border-violet-400/30 text-violet-300 flex items-center justify-center">
                 <ShieldCheck className="w-5 h-5" />
               </div>
               <h3 className="text-base font-bold text-white">Verified Tech Workforce</h3>
-              <p className="text-xs text-slate-400 leading-relaxed">
+              <p className="text-xs text-slate-300 leading-relaxed">
                 Every commuter is verified with corporate credentials (Infosys, Wipro, Accenture, Flipkart), with emergency contacts and driver ratings.
               </p>
             </div>

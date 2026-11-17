@@ -3,44 +3,134 @@ import { db } from '../db.ts';
 
 export const ridesRouter = Router();
 
-// Search rides with intelligent matching
+// Helper to extract clean location keywords for flexible corridor & hub matching
+function extractLocationTokens(query: string): string[] {
+  const stopWords = new Set([
+    'phase', 'road', 'rd', 'gate', 'metro', 'station', 'junction', 'signal',
+    'complex', 'park', 'tech', 'hub', 'main', 'cross', 'layout', 'stage',
+    'sector', 'flyover', 'bridge', 'mall', 'international', 'corporate', 'office',
+    'bus', 'stop', 'terminal', 'satellite', 'town', 'campus', 'block', 'the', 'and',
+  ]);
+  const cleaned = query
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, ' ') // strip parenthetical qualifiers
+    .replace(/[^a-z0-9\s]/g, ' ');
+  return cleaned
+    .split(/\s+/)
+    .map((w) => w.trim())
+    .filter((w) => w.length >= 2 && !stopWords.has(w));
+}
+
+function rideMatchesQuery(rideText: string, query: string): boolean {
+  const normalizedTarget = rideText.toLowerCase();
+  const raw = query.toLowerCase().trim();
+  if (normalizedTarget.includes(raw)) return true;
+  const tokens = extractLocationTokens(query);
+  if (tokens.length === 0) return true;
+  // Require at least the primary keyword(s) to match
+  return tokens.some((tok) => normalizedTarget.includes(tok));
+}
+
+function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const R = 6371;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLon = ((lon2 - lon1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos((lat1 * Math.PI) / 180) *
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLon / 2) *
+      Math.sin(dLon / 2);
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function isRideNearCoords(ride: any, lat: number, lng: number, radiusKm = 6.5): boolean {
+  if (haversineKm(lat, lng, ride.origin_lat, ride.origin_lng) <= radiusKm) return true;
+  if (haversineKm(lat, lng, ride.destination_lat, ride.destination_lng) <= radiusKm) return true;
+  if (ride.stops && ride.stops.some((s: any) => haversineKm(lat, lng, s.stop_lat, s.stop_lng) <= radiusKm)) {
+    return true;
+  }
+  return false;
+}
+
+// Search rides with intelligent matching & automatic connecting corridor fallback
 ridesRouter.get('/', (req: Request, res: Response) => {
   const { origin, destination, seats, date, corridor, pickupLat, pickupLng, dropoffLat, dropoffLng } = req.query;
 
-  let filtered = db.rides.filter((r) => r.status === 'active' && r.available_seats > 0);
+  const activePool = db.rides.filter((r) => r.status === 'active' && r.available_seats > 0);
+  const reqSeats = seats && !isNaN(Number(seats)) ? Number(seats) : 1;
+  const seatPool = activePool.filter((r) => r.available_seats >= reqSeats);
 
-  if (origin && typeof origin === 'string') {
-    const q = origin.toLowerCase().trim();
-    filtered = filtered.filter(
-      (r) =>
-        r.origin_name.toLowerCase().includes(q) ||
-        (r.stops && r.stops.some((s) => s.stop_name.toLowerCase().includes(q)))
-    );
-  }
+  const originStr = typeof origin === 'string' ? origin.trim() : '';
+  const destStr = typeof destination === 'string' ? destination.trim() : '';
+  const corridorStr = typeof corridor === 'string' ? corridor.trim() : '';
 
-  if (destination && typeof destination === 'string') {
-    const q = destination.toLowerCase().trim();
-    filtered = filtered.filter(
-      (r) =>
-        r.destination_name.toLowerCase().includes(q) ||
-        (r.stops && r.stops.some((s) => s.stop_name.toLowerCase().includes(q)))
-    );
-  }
-
-  if (seats && !isNaN(Number(seats))) {
-    const reqSeats = Number(seats);
-    filtered = filtered.filter((r) => r.available_seats >= reqSeats);
-  }
-
-  if (corridor && typeof corridor === 'string') {
-    filtered = filtered.filter((r) => r.corridor_name.toLowerCase().includes(corridor.toLowerCase()));
-  }
-
-  // Compute intelligent route compatibility score for each ride
   const pLat = pickupLat ? Number(pickupLat) : undefined;
   const pLng = pickupLng ? Number(pickupLng) : undefined;
   const dLat = dropoffLat ? Number(dropoffLat) : undefined;
   const dLng = dropoffLng ? Number(dropoffLng) : undefined;
+
+  const buildSearchableOrigin = (r: any) =>
+    [r.origin_name, r.corridor_name, ...(r.stops || []).map((s: any) => s.stop_name)].join(' ');
+  const buildSearchableDest = (r: any) =>
+    [r.destination_name, r.corridor_name, ...(r.stops || []).map((s: any) => s.stop_name)].join(' ');
+
+  let filtered = [...seatPool];
+
+  if (originStr) {
+    filtered = filtered.filter(
+      (r) =>
+        rideMatchesQuery(buildSearchableOrigin(r), originStr) ||
+        (pLat !== undefined && pLng !== undefined && isRideNearCoords(r, pLat, pLng, 5.5))
+    );
+  }
+  if (destStr) {
+    filtered = filtered.filter(
+      (r) =>
+        rideMatchesQuery(buildSearchableDest(r), destStr) ||
+        (dLat !== undefined && dLng !== undefined && isRideNearCoords(r, dLat, dLng, 5.5))
+    );
+  }
+  if (corridorStr) {
+    filtered = filtered.filter((r) =>
+      rideMatchesQuery(`${r.corridor_name} ${r.origin_name} ${r.destination_name}`, corridorStr)
+    );
+  }
+
+  let matchType: 'exact' | 'corridor' | 'nearby' = 'exact';
+  let matchBanner: string | null = null;
+
+  // Smart fallback 1: If origin AND destination returned 0, show rides matching either endpoint or corridor
+  if (filtered.length === 0 && (originStr || destStr || corridorStr)) {
+    const partialMatches = seatPool.filter((r) => {
+      const fullText = `${r.origin_name} ${r.destination_name} ${r.corridor_name} ${(r.stops || [])
+        .map((s: any) => s.stop_name)
+        .join(' ')}`;
+      const matchO = originStr
+        ? rideMatchesQuery(fullText, originStr) ||
+          (pLat !== undefined && pLng !== undefined && isRideNearCoords(r, pLat, pLng, 7.5))
+        : false;
+      const matchD = destStr
+        ? rideMatchesQuery(fullText, destStr) ||
+          (dLat !== undefined && dLng !== undefined && isRideNearCoords(r, dLat, dLng, 7.5))
+        : false;
+      const matchC = corridorStr ? rideMatchesQuery(fullText, corridorStr) : false;
+      return matchO || matchD || matchC;
+    });
+
+    if (partialMatches.length > 0) {
+      filtered = partialMatches;
+      matchType = 'corridor';
+      matchBanner = `Showing ${partialMatches.length} connecting Bengaluru carpool(s) intersecting your requested hubs (${originStr || 'Any'} → ${destStr || 'Any'}).`;
+    } else if (seatPool.length > 0) {
+      // Smart fallback 2: Always surface active available rides sorted by spatial compatibility instead of dead-ending
+      filtered = [...seatPool];
+      matchType = 'nearby';
+      matchBanner = `No exact direct match for "${originStr || 'origin'} → ${destStr || 'destination'}". Showing ${seatPool.length} active Bengaluru corridor carpools ranked by proximity.`;
+    }
+  }
+
+  // Compute intelligent route compatibility score for each ride
   const desTime = typeof date === 'string' ? date : undefined;
 
   const enriched = filtered.map((ride) => {
@@ -59,6 +149,8 @@ ridesRouter.get('/', (req: Request, res: Response) => {
 
   res.json({
     total: enriched.length,
+    matchType,
+    matchBanner,
     rides: enriched,
   });
 });

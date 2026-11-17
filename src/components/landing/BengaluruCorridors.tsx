@@ -29,26 +29,26 @@ export const BengaluruCorridors: React.FC<BengaluruCorridorsProps> = ({ onSelect
           {keyCorridors.map((c) => (
             <div
               key={c.id}
-              className="rounded-2xl bg-[#0D1628] border border-slate-800/90 p-5 hover:border-cyan-500/40 transition-all flex flex-col justify-between group shadow-lg"
+              className="rounded-2xl bg-gradient-to-b from-[#0F1B36] to-[#0B1325] border border-cyan-500/20 p-5 hover:border-cyan-400/60 transition-all flex flex-col justify-between group shadow-lg shadow-cyan-950/20"
             >
               <div>
                 <div className="flex items-center justify-between text-xs text-slate-400 mb-3 font-mono">
                   <span className="text-cyan-400 font-bold">{c.id.toUpperCase()}</span>
-                  <span className="text-amber-400 font-semibold text-[11px]">{c.congestionLevel.split(' ')[0]}</span>
+                  <span className="text-amber-300 font-semibold text-[11px]">{c.congestionLevel.split(' ')[0]}</span>
                 </div>
 
                 <h3 className="text-sm font-bold text-white mb-2 group-hover:text-cyan-300 transition-colors">
                   {c.name}
                 </h3>
 
-                <div className="space-y-1 text-xs text-slate-300 mb-4 bg-[#111D35] p-3 rounded-xl border border-slate-800/80">
+                <div className="space-y-1.5 text-xs text-slate-300 mb-4 bg-[#090F1E]/90 p-3 rounded-xl border border-slate-800/80">
                   <div className="flex items-center gap-1.5 truncate">
-                    <span className="text-slate-500 text-[10px]">FROM:</span>
-                    <span className="font-medium text-slate-200 truncate">{c.from}</span>
+                    <span className="text-cyan-400/80 text-[10px] font-mono">FROM:</span>
+                    <span className="font-medium text-slate-100 truncate">{c.from}</span>
                   </div>
                   <div className="flex items-center gap-1.5 truncate">
-                    <span className="text-slate-500 text-[10px]">TO:</span>
-                    <span className="font-medium text-slate-200 truncate">{c.to}</span>
+                    <span className="text-emerald-400/80 text-[10px] font-mono">TO:</span>
+                    <span className="font-medium text-slate-100 truncate">{c.to}</span>
                   </div>
                 </div>
 
@@ -66,7 +66,7 @@ export const BengaluruCorridors: React.FC<BengaluruCorridorsProps> = ({ onSelect
 
               <button
                 onClick={() => onSelectCorridor(c.from, c.to)}
-                className="w-full py-2 px-3 rounded-xl bg-[#111D35] hover:bg-gradient-to-r hover:from-blue-600 hover:to-cyan-500 text-slate-200 hover:text-white font-semibold text-xs transition-all border border-slate-700/80 hover:border-transparent flex items-center justify-center gap-1.5 cursor-pointer"
+                className="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-cyan-500/15 to-blue-600/15 hover:from-cyan-500 hover:to-indigo-600 text-cyan-200 hover:text-white font-semibold text-xs transition-all border border-cyan-500/30 hover:border-transparent flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <span>Find Rides on Route</span>
                 <ArrowRight className="w-3.5 h-3.5" />

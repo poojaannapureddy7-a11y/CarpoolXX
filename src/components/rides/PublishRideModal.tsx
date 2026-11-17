@@ -12,8 +12,8 @@ interface PublishRideModalProps {
 
 export const PublishRideModal: React.FC<PublishRideModalProps> = ({ onClose, onSuccess }) => {
   const { user } = useAuth();
-  const [originName, setOriginName] = useState('Electronic City Phase 1');
-  const [destinationName, setDestinationName] = useState('Indiranagar 100ft Road');
+  const [originName, setOriginName] = useState('Electronic City Phase 1 (Infosys/Wipro Gate)');
+  const [destinationName, setDestinationName] = useState('Indiranagar 100ft Road (CMH Metro)');
   const [departureTime, setDepartureTime] = useState(
     new Date(Date.now() + 2 * 3600000).toISOString().slice(0, 16)
   );
@@ -22,13 +22,13 @@ export const PublishRideModal: React.FC<PublishRideModalProps> = ({ onClose, onS
   const [corridorName, setCorridorName] = useState('Silk Board & Hosur Rd Express');
   const [notes, setNotes] = useState('AC Electric crossover ride. No smoking. On-time departure.');
   const [stops, setStops] = useState<{ name: string; lat: number; lng: number; fare: number }[]>([
-    { name: 'Central Silk Board', lat: 12.917415, lng: 77.623773, fare: 110 },
+    { name: 'Central Silk Board Junction', lat: 12.917415, lng: 77.623773, fare: 110 },
   ]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const addStop = () => {
-    setStops([...stops, { name: 'Koramangala 80ft Road', lat: 12.935193, lng: 77.624481, fare: Math.round(farePerSeat * 0.8) }]);
+    setStops([...stops, { name: 'Koramangala Sony World Signal', lat: 12.935193, lng: 77.624481, fare: Math.round(farePerSeat * 0.8) }]);
   };
 
   const removeStop = (index: number) => {
@@ -45,16 +45,19 @@ export const PublishRideModal: React.FC<PublishRideModalProps> = ({ onClose, onS
     setIsSubmitting(true);
     setError(null);
 
+    const oNode = bengaluruNodes.find((n) => n.name.toLowerCase() === originName.toLowerCase());
+    const dNode = bengaluruNodes.find((n) => n.name.toLowerCase() === destinationName.toLowerCase());
+
     try {
       await api.publishRide({
         driverId: user.user_id,
         vehicleId: 1,
         originName,
-        originLat: 12.839939,
-        originLng: 77.677003,
+        originLat: oNode?.lat || 12.839939,
+        originLng: oNode?.lng || 77.677003,
         destinationName,
-        destinationLat: 12.978369,
-        destinationLng: 77.640836,
+        destinationLat: dNode?.lat || 12.978369,
+        destinationLng: dNode?.lng || 77.640836,
         departureTime: new Date(departureTime).toISOString(),
         totalSeats,
         farePerSeat,

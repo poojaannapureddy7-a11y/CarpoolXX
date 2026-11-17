@@ -12,18 +12,31 @@ import {
   ChevronDown,
   Car,
   Filter,
+  ArrowLeftRight,
 } from 'lucide-react';
 import { api } from '../services/api.ts';
 import { Ride } from '../types';
 import { BookRideModal } from '../components/rides/BookRideModal.tsx';
 import { Footer } from '../components/common/Footer.tsx';
-import { bengaluruNodes, keyCorridors } from '../data/bengaluruTransit.ts';
 import { LocationSearchInput } from '../components/common/LocationSearchInput.tsx';
+import { bengaluruNodes } from '../data/bengaluruTransit.ts';
 
 interface ExploreRidesPageProps {
   initialOrigin?: string;
   initialDestination?: string;
   initialSeats?: number;
+}
+
+function resolveNodeCoords(locationName: string): { lat?: number; lng?: number } {
+  const clean = locationName.trim().toLowerCase();
+  if (!clean) return {};
+  const match = bengaluruNodes.find(
+    (n) =>
+      n.name.toLowerCase() === clean ||
+      n.name.toLowerCase().includes(clean.split('(')[0].trim()) ||
+      clean.includes(n.name.toLowerCase().split('(')[0].trim())
+  );
+  return match ? { lat: match.lat, lng: match.lng } : {};
 }
 
 export const ExploreRidesPage: React.FC<ExploreRidesPageProps> = ({
@@ -37,20 +50,33 @@ export const ExploreRidesPage: React.FC<ExploreRidesPageProps> = ({
   const [corridorFilter, setCorridorFilter] = useState('all');
   const [sortBy, setSortBy] = useState<'compat' | 'time' | 'fare'>('compat');
   const [rides, setRides] = useState<Ride[]>([]);
+  const [matchBanner, setMatchBanner] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [selectedRideForBooking, setSelectedRideForBooking] = useState<Ride | null>(null);
   const [expandedRideId, setExpandedRideId] = useState<number | null>(null);
 
-  const fetchRides = async () => {
+  const fetchRides = async (
+    o = origin,
+    d = destination,
+    s = seats,
+    c = corridorFilter
+  ) => {
     setIsLoading(true);
     try {
+      const pCoords = resolveNodeCoords(o);
+      const dCoords = resolveNodeCoords(d);
       const res = await api.getRides({
-        origin: origin || undefined,
-        destination: destination || undefined,
-        seats: seats || undefined,
-        corridor: corridorFilter !== 'all' ? corridorFilter : undefined,
+        origin: o || undefined,
+        destination: d || undefined,
+        seats: s || undefined,
+        corridor: c !== 'all' ? c : undefined,
+        pickupLat: pCoords.lat,
+        pickupLng: pCoords.lng,
+        dropoffLat: dCoords.lat,
+        dropoffLng: dCoords.lng,
       });
       setRides(res.rides || []);
+      setMatchBanner(res.matchBanner || null);
     } catch (err) {
       console.error(err);
     } finally {
@@ -59,12 +85,19 @@ export const ExploreRidesPage: React.FC<ExploreRidesPageProps> = ({
   };
 
   useEffect(() => {
-    fetchRides();
+    setOrigin(initialOrigin);
+    setDestination(initialDestination);
+    setSeats(initialSeats);
+    fetchRides(initialOrigin, initialDestination, initialSeats, corridorFilter);
+  }, [initialOrigin, initialDestination, initialSeats]);
+
+  useEffect(() => {
+    fetchRides(origin, destination, seats, corridorFilter);
   }, [corridorFilter]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    fetchRides();
+    fetchRides(origin, destination, seats, corridorFilter);
   };
 
   // Sorting
@@ -84,65 +117,83 @@ export const ExploreRidesPage: React.FC<ExploreRidesPageProps> = ({
   return (
     <div className="min-h-screen bg-[#080E1C] text-[#F8FAFC]">
       {/* Header Search Section */}
-      <div className="bg-[#0A1020] border-b border-slate-800/80 py-10 px-6">
+      <div className="bg-gradient-to-b from-[#0C152B] to-[#080E1C] border-b border-cyan-500/20 py-10 px-6">
         <div className="max-w-7xl mx-auto space-y-6">
           <div>
-            <span className="text-xs font-semibold text-cyan-400 uppercase tracking-wider">
-              Bengaluru Commuter Grid
+            <span className="text-xs font-bold text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-indigo-400 uppercase tracking-wider">
+              Bengaluru Commuter Grid · {bengaluruNodes.length} Map Hubs
             </span>
             <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight mt-1">
               Explore Active Bengaluru Carpools
             </h1>
-            <p className="text-xs text-slate-400 mt-1">
-              Browse guaranteed verified rides along Electronic City, Outer Ring Road, and Whitefield tech spines.
+            <p className="text-xs text-slate-300 mt-1">
+              Select any Pickup and Drop location from the {bengaluruNodes.length} Bengaluru map hubs to find matching rides along your corridor.
             </p>
           </div>
 
           {/* Search Inputs */}
           <form
             onSubmit={handleSearchSubmit}
-            className="p-4 rounded-2xl bg-[#0D1628] border border-slate-800 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3"
+            className="p-5 rounded-2xl bg-[#0D1628]/95 border border-cyan-500/30 shadow-xl shadow-cyan-950/30 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3.5 items-end"
           >
             <div className="lg:col-span-4">
-              <label className="block text-[11px] font-semibold text-slate-400 mb-1">
-                Pickup Location
-              </label>
-              <div className="relative">
-                <MapPin className="w-4 h-4 text-cyan-400 absolute left-3 top-3" />
-                <input
-                  type="text"
-                  value={origin}
-                  onChange={(e) => setOrigin(e.target.value)}
-                  placeholder="e.g. Electronic City Phase 1"
-                  className="w-full bg-[#111D35] border border-slate-700 rounded-xl pl-9 pr-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400"
-                />
-              </div>
+              <LocationSearchInput
+                label="Pickup Location"
+                value={origin}
+                onChange={(val) => {
+                  setOrigin(val);
+                  if (!val || bengaluruNodes.some((n) => n.name === val)) {
+                    fetchRides(val, destination, seats, corridorFilter);
+                  }
+                }}
+                placeholder="Select any pickup hub from map..."
+                iconColor="text-cyan-400"
+              />
             </div>
 
-            <div className="lg:col-span-4">
-              <label className="block text-[11px] font-semibold text-slate-400 mb-1">
-                Destination
-              </label>
-              <div className="relative">
-                <MapPin className="w-4 h-4 text-cyan-400 absolute left-3 top-3" />
-                <input
-                  type="text"
+            <div className="lg:col-span-4 flex items-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const nextO = destination;
+                  const nextD = origin;
+                  setOrigin(nextO);
+                  setDestination(nextD);
+                  fetchRides(nextO, nextD, seats, corridorFilter);
+                }}
+                title="Swap Pickup & Drop Locations"
+                className="mb-0.5 p-2.5 rounded-xl bg-[#111D35] hover:bg-cyan-500/20 border border-slate-700 hover:border-cyan-400 text-cyan-400 transition-colors cursor-pointer shrink-0"
+              >
+                <ArrowLeftRight className="w-4 h-4" />
+              </button>
+              <div className="flex-1 min-w-0">
+                <LocationSearchInput
+                  label="Drop Location"
                   value={destination}
-                  onChange={(e) => setDestination(e.target.value)}
-                  placeholder="e.g. Indiranagar 100ft Road"
-                  className="w-full bg-[#111D35] border border-slate-700 rounded-xl pl-9 pr-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400"
+                  onChange={(val) => {
+                    setDestination(val);
+                    if (!val || bengaluruNodes.some((n) => n.name === val)) {
+                      fetchRides(origin, val, seats, corridorFilter);
+                    }
+                  }}
+                  placeholder="Select any drop hub from map..."
+                  iconColor="text-emerald-400"
                 />
               </div>
             </div>
 
             <div className="lg:col-span-2">
-              <label className="block text-[11px] font-semibold text-slate-400 mb-1">
+              <label className="block text-[11px] font-semibold text-slate-300 mb-1 uppercase tracking-wider">
                 Passengers
               </label>
               <select
                 value={seats}
-                onChange={(e) => setSeats(Number(e.target.value))}
-                className="w-full bg-[#111D35] border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-400 cursor-pointer"
+                onChange={(e) => {
+                  const s = Number(e.target.value);
+                  setSeats(s);
+                  fetchRides(origin, destination, s, corridorFilter);
+                }}
+                className="w-full bg-[#0D1628] border border-slate-700/80 rounded-xl px-3 py-2.5 text-xs text-white focus:outline-none focus:border-cyan-400 cursor-pointer"
               >
                 <option value={1}>1 Seat</option>
                 <option value={2}>2 Seats</option>
@@ -154,10 +205,10 @@ export const ExploreRidesPage: React.FC<ExploreRidesPageProps> = ({
             <div className="lg:col-span-2 flex items-end">
               <button
                 type="submit"
-                className="w-full py-2 px-4 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-500 hover:from-blue-500 hover:to-cyan-400 text-white font-bold text-xs transition-all shadow-md shadow-cyan-500/20 cursor-pointer flex items-center justify-center gap-1.5"
+                className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-cyan-500 via-blue-600 to-indigo-600 hover:from-cyan-400 hover:to-indigo-500 text-white font-bold text-xs transition-all shadow-lg shadow-cyan-500/25 cursor-pointer flex items-center justify-center gap-1.5"
               >
                 <Search className="w-3.5 h-3.5" />
-                <span>Search</span>
+                <span>Find Rides</span>
               </button>
             </div>
           </form>
@@ -169,16 +220,16 @@ export const ExploreRidesPage: React.FC<ExploreRidesPageProps> = ({
         {/* Filter and Sort Bar */}
         <div className="flex flex-wrap items-center justify-between gap-4 pb-6 border-b border-slate-800 text-xs">
           <div className="flex items-center gap-2 overflow-x-auto">
-            <span className="text-slate-500 font-semibold text-[11px] uppercase tracking-wider">
+            <span className="text-slate-400 font-semibold text-[11px] uppercase tracking-wider whitespace-nowrap">
               Filter Corridor:
             </span>
-            {['all', 'Silk Board', 'Outer Ring Road', 'Meridian', 'Central'].map((corr) => (
+            {['all', 'Silk Board', 'Outer Ring Road', 'Meridian', 'Airport', 'Manyata', 'Majestic'].map((corr) => (
               <button
                 key={corr}
                 onClick={() => setCorridorFilter(corr)}
                 className={`px-3 py-1.5 rounded-lg whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                   corridorFilter === corr
-                    ? 'bg-cyan-500/20 border border-cyan-500/40 text-cyan-300 font-semibold'
+                    ? 'bg-gradient-to-r from-cyan-500/25 to-blue-600/25 border border-cyan-400/50 text-cyan-200 font-semibold'
                     : 'bg-[#0D1628] border border-slate-800 text-slate-400 hover:text-white'
                 }`}
               >
@@ -201,28 +252,54 @@ export const ExploreRidesPage: React.FC<ExploreRidesPageProps> = ({
           </div>
         </div>
 
+        {/* Helpful Corridor Match Banner */}
+        {matchBanner && !isLoading && (
+          <div className="mt-6 p-3.5 rounded-xl bg-gradient-to-r from-cyan-950/60 via-indigo-950/50 to-[#0D1628] border border-cyan-500/35 text-xs text-cyan-200 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <Zap className="w-4 h-4 text-cyan-400 shrink-0" />
+              <span>{matchBanner}</span>
+            </div>
+            {(origin || destination || corridorFilter !== 'all') && (
+              <button
+                type="button"
+                onClick={() => {
+                  setOrigin('');
+                  setDestination('');
+                  setCorridorFilter('all');
+                  fetchRides('', '', seats, 'all');
+                }}
+                className="text-[11px] font-semibold text-cyan-300 hover:text-white underline cursor-pointer shrink-0"
+              >
+                Clear Search & Show All Rides
+              </button>
+            )}
+          </div>
+        )}
+
         {/* Results List */}
-        <div className="mt-8 space-y-4">
+        <div className="mt-6 space-y-4">
           {isLoading ? (
-            <div className="p-12 text-center text-xs text-slate-500 italic">
+            <div className="p-12 text-center text-xs text-slate-400 italic">
               Evaluating Bengaluru geospatial coordinates & active rides...
             </div>
           ) : sortedRides.length === 0 ? (
             <div className="p-12 text-center rounded-2xl bg-[#0D1628] border border-slate-800 space-y-3">
-              <Car className="w-10 h-10 text-slate-600 mx-auto" />
-              <h3 className="text-sm font-bold text-white">No Matching Rides Found</h3>
+              <Car className="w-10 h-10 text-cyan-400/60 mx-auto" />
+              <h3 className="text-sm font-bold text-white">All Active Seats Currently Booked</h3>
               <p className="text-xs text-slate-400 max-w-md mx-auto">
-                No active carpools match your specific route criteria. Try broadening your pickup location or clearing filters.
+                Reset seat filters to view all active Bengaluru corridor rides.
               </p>
               <button
                 onClick={() => {
                   setOrigin('');
                   setDestination('');
+                  setSeats(1);
                   setCorridorFilter('all');
+                  fetchRides('', '', 1, 'all');
                 }}
-                className="px-4 py-2 rounded-xl bg-[#111D35] hover:bg-[#162544] text-cyan-400 font-semibold text-xs border border-cyan-500/30 cursor-pointer"
+                className="px-4 py-2 rounded-xl bg-gradient-to-r from-cyan-500/20 to-blue-600/20 hover:from-cyan-500/30 hover:to-blue-600/30 text-cyan-300 font-semibold text-xs border border-cyan-500/40 cursor-pointer"
               >
-                Reset Search Filters
+                Show All Active Bengaluru Rides
               </button>
             </div>
           ) : (
@@ -355,9 +432,11 @@ export const ExploreRidesPage: React.FC<ExploreRidesPageProps> = ({
       {selectedRideForBooking && (
         <BookRideModal
           ride={selectedRideForBooking}
+          preferredPickup={origin}
+          preferredDropoff={destination}
           onClose={() => setSelectedRideForBooking(null)}
           onSuccess={() => {
-            fetchRides();
+            fetchRides(origin, destination, seats, corridorFilter);
           }}
         />
       )}

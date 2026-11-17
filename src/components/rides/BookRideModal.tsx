@@ -6,15 +6,23 @@ import { useAuth } from '../../context/AuthContext.tsx';
 
 interface BookRideModalProps {
   ride: Ride;
+  preferredPickup?: string;
+  preferredDropoff?: string;
   onClose: () => void;
   onSuccess: () => void;
 }
 
-export const BookRideModal: React.FC<BookRideModalProps> = ({ ride, onClose, onSuccess }) => {
+export const BookRideModal: React.FC<BookRideModalProps> = ({
+  ride,
+  preferredPickup,
+  preferredDropoff,
+  onClose,
+  onSuccess,
+}) => {
   const { user } = useAuth();
   const [seatsRequested, setSeatsRequested] = useState<number>(1);
-  const [pickupPoint, setPickupPoint] = useState<string>(ride.origin_name);
-  const [dropoffPoint, setDropoffPoint] = useState<string>(ride.destination_name);
+  const [pickupPoint, setPickupPoint] = useState<string>(preferredPickup || ride.origin_name);
+  const [dropoffPoint, setDropoffPoint] = useState<string>(preferredDropoff || ride.destination_name);
   const [paymentMethod, setPaymentMethod] = useState<'upi' | 'card' | 'wallet' | 'cash'>('upi');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -188,6 +196,11 @@ export const BookRideModal: React.FC<BookRideModalProps> = ({ ride, onClose, onS
                   onChange={(e) => setPickupPoint(e.target.value)}
                   className="w-full bg-[#111D35] border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-400 cursor-pointer"
                 >
+                  {preferredPickup &&
+                    preferredPickup !== ride.origin_name &&
+                    !(ride.stops || []).some((s) => s.stop_name === preferredPickup) && (
+                      <option value={preferredPickup}>{preferredPickup} (Selected Pickup)</option>
+                    )}
                   <option value={ride.origin_name}>{ride.origin_name} (Origin)</option>
                   {(ride.stops || []).map((s) => (
                     <option key={s.stop_id} value={s.stop_name}>
@@ -206,6 +219,11 @@ export const BookRideModal: React.FC<BookRideModalProps> = ({ ride, onClose, onS
                   onChange={(e) => setDropoffPoint(e.target.value)}
                   className="w-full bg-[#111D35] border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-400 cursor-pointer"
                 >
+                  {preferredDropoff &&
+                    preferredDropoff !== ride.destination_name &&
+                    !(ride.stops || []).some((s) => s.stop_name === preferredDropoff) && (
+                      <option value={preferredDropoff}>{preferredDropoff} (Selected Drop)</option>
+                    )}
                   <option value={ride.destination_name}>{ride.destination_name} (Destination)</option>
                   {(ride.stops || []).map((s) => (
                     <option key={s.stop_id} value={s.stop_name}>

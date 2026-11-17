@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { MapPin, Search, Building2, Train, Home, Plane, Navigation, ChevronDown, Check } from 'lucide-react';
+import { MapPin, Building2, Train, Home, Plane, Navigation, ChevronDown, Check, X } from 'lucide-react';
 import { bengaluruNodes, BengaluruNode } from '../../data/bengaluruTransit.ts';
 
 interface LocationSearchInputProps {
@@ -15,33 +15,38 @@ export const LocationSearchInput: React.FC<LocationSearchInputProps> = ({
   label,
   value,
   onChange,
-  placeholder = 'Type any city place, tech park, or landmark...',
+  placeholder = 'Select from 52+ Bengaluru map hubs or type...',
   className = '',
   iconColor = 'text-cyan-400',
 }) => {
   const [isOpen, setIsOpen] = useState(false);
-  const [searchQuery, setSearchQuery] = useState(value);
+  // Keep filterText separate so opening a pre-filled input still shows ALL 52+ hubs
+  const [filterText, setFilterText] = useState('');
+  const [isTyping, setIsTyping] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const containerRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    setSearchQuery(value);
-  }, [value]);
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
         setIsOpen(false);
+        setIsTyping(false);
+        setFilterText('');
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
+  const query = isTyping ? filterText : '';
+
   const filteredNodes = bengaluruNodes.filter((node) => {
+    const q = query.trim().toLowerCase();
     const matchesSearch =
-      node.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      node.zone.toLowerCase().includes(searchQuery.toLowerCase());
+      !q ||
+      node.name.toLowerCase().includes(q) ||
+      node.zone.toLowerCase().includes(q) ||
+      node.id.toLowerCase().includes(q);
     const matchesCategory =
       selectedCategory === 'all' || node.category === selectedCategory;
     return matchesSearch && matchesCategory;
@@ -65,15 +70,31 @@ export const LocationSearchInput: React.FC<LocationSearchInputProps> = ({
 
   const handleSelect = (nodeName: string) => {
     onChange(nodeName);
-    setSearchQuery(nodeName);
+    setFilterText('');
+    setIsTyping(false);
     setIsOpen(false);
   };
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const val = e.target.value;
-    setSearchQuery(val);
+    setFilterText(val);
+    setIsTyping(true);
     onChange(val);
     setIsOpen(true);
+  };
+
+  const handleClear = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    onChange('');
+    setFilterText('');
+    setIsTyping(false);
+    setIsOpen(true);
+  };
+
+  const handleToggleOpen = () => {
+    setIsTyping(false);
+    setFilterText('');
+    setIsOpen((prev) => !prev);
   };
 
   return (
@@ -83,48 +104,68 @@ export const LocationSearchInput: React.FC<LocationSearchInputProps> = ({
           <label className="block text-[11px] font-semibold text-slate-300 uppercase tracking-wider">
             {label}
           </label>
-          <span className="text-[10px] text-cyan-400 font-mono">52+ Hubs or Custom</span>
+          <span className="text-[10px] text-cyan-400 font-mono">{bengaluruNodes.length} Map Hubs</span>
         </div>
       )}
 
       <div className="relative group">
         <MapPin
-          className={`w-4 h-4 ${iconColor} absolute left-3 top-1/2 -translate-y-1/2 transition-transform duration-200 group-focus-within:scale-110`}
+          className={`w-4 h-4 ${iconColor} absolute left-3 top-1/2 -translate-y-1/2 transition-transform duration-200 group-focus-within:scale-110 pointer-events-none`}
         />
         <input
           type="text"
-          value={searchQuery}
+          value={value}
           onChange={handleInputChange}
-          onFocus={() => setIsOpen(true)}
+          onFocus={() => {
+            setIsTyping(false);
+            setFilterText('');
+            setIsOpen(true);
+          }}
           placeholder={placeholder}
-          className="w-full bg-[#0D1628]/95 border border-slate-700/80 hover:border-slate-600 rounded-xl pl-9 pr-9 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400/50 transition-all shadow-inner"
+          className="w-full bg-[#0D1628]/95 border border-slate-700/80 hover:border-cyan-500/50 rounded-xl pl-9 pr-14 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400/50 transition-all shadow-inner"
         />
-        <button
-          type="button"
-          onClick={() => setIsOpen(!isOpen)}
-          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white p-1 rounded cursor-pointer"
-        >
-          <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 ${isOpen ? 'rotate-180 text-cyan-400' : ''}`} />
-        </button>
+        <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-0.5">
+          {value && (
+            <button
+              type="button"
+              onClick={handleClear}
+              title="Clear location"
+              className="text-slate-400 hover:text-rose-400 p-1 rounded cursor-pointer transition-colors"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handleToggleOpen}
+            title="Show all map locations"
+            className="text-slate-400 hover:text-white p-1 rounded cursor-pointer transition-colors"
+          >
+            <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 ${isOpen ? 'rotate-180 text-cyan-400' : ''}`} />
+          </button>
+        </div>
       </div>
 
       {/* Suggestion Dropdown */}
       {isOpen && (
-        <div className="absolute left-0 right-0 mt-2 z-50 bg-[#0A1122]/98 backdrop-blur-xl border border-cyan-500/30 rounded-2xl shadow-2xl shadow-cyan-950/50 p-2 text-slate-200 animate-in fade-in slide-in-from-top-2 duration-150 max-h-80 flex flex-col">
+        <div className="absolute left-0 right-0 mt-2 z-[70] bg-[#0A1122] backdrop-blur-xl border border-cyan-500/40 rounded-2xl shadow-2xl shadow-black/70 p-2 text-slate-200 animate-in fade-in slide-in-from-top-2 duration-150 max-h-80 flex flex-col">
           {/* Quick Category Filters */}
           <div className="flex items-center gap-1.5 overflow-x-auto pb-2 border-b border-slate-800/80 text-[10px] scrollbar-none px-1">
             {[
-              { id: 'all', label: 'All 52+ Hubs' },
-              { id: 'tech_park', label: 'Tech Parks & SEZ' },
-              { id: 'metro_transit', label: 'Metro Stations' },
+              { id: 'all', label: `All (${bengaluruNodes.length})` },
+              { id: 'tech_park', label: 'Tech Parks' },
+              { id: 'metro_transit', label: 'Metro' },
               { id: 'airport_rail', label: 'Airport & Rail' },
               { id: 'residential', label: 'Residential' },
-              { id: 'arterial_junction', label: 'Major Junctions' },
+              { id: 'arterial_junction', label: 'Junctions' },
             ].map((cat) => (
               <button
                 key={cat.id}
                 type="button"
-                onClick={() => setSelectedCategory(cat.id)}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  setSelectedCategory(cat.id);
+                }}
                 className={`px-2.5 py-1 rounded-lg whitespace-nowrap font-medium transition-colors cursor-pointer ${
                   selectedCategory === cat.id
                     ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
@@ -137,23 +178,24 @@ export const LocationSearchInput: React.FC<LocationSearchInputProps> = ({
           </div>
 
           {/* Custom user typed place notice */}
-          {searchQuery && !bengaluruNodes.some((n) => n.name.toLowerCase() === searchQuery.toLowerCase()) && (
-            <div
-              onClick={() => {
-                onChange(searchQuery);
-                setIsOpen(false);
+          {isTyping && filterText.trim() && !bengaluruNodes.some((n) => n.name.toLowerCase() === filterText.trim().toLowerCase()) && (
+            <button
+              type="button"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                handleSelect(filterText.trim());
               }}
-              className="mt-2 p-2 rounded-xl bg-cyan-950/40 border border-cyan-500/30 hover:bg-cyan-900/30 text-xs text-cyan-300 flex items-center justify-between cursor-pointer transition-colors"
+              className="mt-2 p-2 rounded-xl bg-cyan-950/50 border border-cyan-500/35 hover:bg-cyan-900/40 text-xs text-cyan-300 flex items-center justify-between cursor-pointer transition-colors text-left w-full"
             >
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 min-w-0">
                 <Navigation className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-                <div>
-                  <p className="font-semibold text-white">Use Custom Place: "{searchQuery}"</p>
-                  <p className="text-[10px] text-cyan-400/80">Search or publish with this custom address</p>
+                <div className="truncate">
+                  <p className="font-semibold text-white truncate">Use Custom Place: &ldquo;{filterText.trim()}&rdquo;</p>
+                  <p className="text-[10px] text-cyan-400/80">Search or publish with this address</p>
                 </div>
               </div>
-              <span className="text-[10px] px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-200 font-mono">Custom</span>
-            </div>
+              <span className="text-[10px] px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-200 font-mono shrink-0 ml-2">Custom</span>
+            </button>
           )}
 
           {/* Node items list */}
@@ -165,15 +207,18 @@ export const LocationSearchInput: React.FC<LocationSearchInputProps> = ({
                   <button
                     key={node.id}
                     type="button"
-                    onClick={() => handleSelect(node.name)}
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      handleSelect(node.name);
+                    }}
                     className={`w-full flex items-center justify-between p-2 rounded-xl text-left text-xs transition-all cursor-pointer ${
                       isSelected
-                        ? 'bg-cyan-500/15 text-white border border-cyan-500/40 shadow-sm'
+                        ? 'bg-cyan-500/20 text-white border border-cyan-500/50 shadow-sm'
                         : 'text-slate-300 hover:bg-[#111D35] hover:text-white'
                     }`}
                   >
                     <div className="flex items-center gap-2.5 truncate">
-                      <div className="p-1 rounded-lg bg-[#162544] shrink-0">
+                      <div className="p-1.5 rounded-lg bg-[#162544] shrink-0">
                         {getCategoryIcon(node.category)}
                       </div>
                       <div className="truncate">
@@ -181,7 +226,7 @@ export const LocationSearchInput: React.FC<LocationSearchInputProps> = ({
                         <p className="text-[10px] text-slate-400 truncate flex items-center gap-1.5">
                           <span>{node.zone}</span>
                           <span className="text-slate-600">·</span>
-                          <span className="text-amber-400/90 font-mono">~{node.avgDelayMin}m avg peak delay</span>
+                          <span className="text-amber-400/90 font-mono">~{node.avgDelayMin}m peak delay</span>
                         </p>
                       </div>
                     </div>
@@ -191,9 +236,9 @@ export const LocationSearchInput: React.FC<LocationSearchInputProps> = ({
               })
             ) : (
               <div className="py-4 text-center text-xs text-slate-400">
-                <p>No preset matching "{searchQuery}"</p>
+                <p>No hub matching &ldquo;{filterText}&rdquo;</p>
                 <p className="text-[10px] text-slate-500 mt-0.5">
-                  You can still press Enter or click the custom place button above to use it anywhere!
+                  Click the Custom Place card above to use &ldquo;{filterText}&rdquo; anyway.
                 </p>
               </div>
             )}
