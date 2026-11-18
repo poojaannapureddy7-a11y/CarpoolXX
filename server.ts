@@ -9,6 +9,7 @@ import { driverRouter } from './src/server/routes/driver.ts';
 import { coordinatorRouter } from './src/server/routes/coordinator.ts';
 import { adminRouter } from './src/server/routes/admin.ts';
 import { trafficRouter } from './src/server/routes/traffic.ts';
+import { issuesRouter } from './src/server/routes/issues.ts';
 import { db } from './src/server/db.ts';
 
 dotenv.config();
@@ -46,6 +47,7 @@ app.use('/api/driver', driverRouter);
 app.use('/api/coordinator', coordinatorRouter);
 app.use('/api/admin', adminRouter);
 app.use('/api/traffic', trafficRouter);
+app.use('/api/issues', issuesRouter);
 
 // Health check
 app.get('/api/health', (req, res) => {

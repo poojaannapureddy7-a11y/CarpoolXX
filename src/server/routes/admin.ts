@@ -1,95 +1,90 @@
 import { Router, Request, Response } from 'express';
-import { db } from '../db.ts';
+import { db, CO2E_KG_PER_KM } from '../db.ts';
+import { getRequestUser, sanitizeUser, isStandardUser } from '../auth-utils.ts';
 
 export const adminRouter = Router();
 
-const getRequestUser = (req: Request) => {
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.includes('carpoolx_token_')) return null;
-  const tokenValue = authHeader.replace(/^Bearer\s+/i, '').trim();
-  const parts = tokenValue.split('_');
-  if (parts.length < 3 || isNaN(Number(parts[2]))) return null;
-  const userId = Number(parts[2]);
-  return db.users.find((u) => u.user_id === userId) || null;
-};
-
-const requireDbmsStudioAccess = (req: Request, res: Response): boolean => {
+const requireAdminAccess = (req: Request, res: Response): boolean => {
   const user = getRequestUser(req);
-  if (!user || (user.role !== 'coordinator' && user.role !== 'admin')) {
+  if (!user || user.role !== 'admin') {
     res.status(403).json({
-      error: 'Access denied. DBMS Studio is restricted to Coordinator and Administrator roles only.',
+      error: 'Access denied. Administrator credentials required.',
     });
     return false;
   }
   return true;
 };
 
-// System KPIs
+// Live System KPIs, Financial Reconciliation, Transparent CO2e & 6 Data-Driven Charts
 adminRouter.get('/stats', (req: Request, res: Response) => {
-  const totalUsers = db.users.length;
-  const totalPassengers = db.users.filter((u) => u.role === 'passenger').length;
-  const totalDrivers = db.users.filter((u) => u.role === 'driver').length;
-  const totalCoordinators = db.users.filter((u) => u.role === 'coordinator').length;
-
-  const totalRides = db.rides.length;
-  const activeRides = db.rides.filter((r) => r.status === 'active').length;
-  const completedRides = db.rides.filter((r) => r.status === 'completed').length;
-
-  const totalBookings = db.bookings.length;
-  const confirmedBookings = db.bookings.filter((b) => b.status === 'confirmed').length;
-  const cancelledBookings = db.bookings.filter((b) => b.status === 'cancelled').length;
-
-  const totalTransactionValue = db.transactions
-    .filter((t) => t.payment_status === 'success')
-    .reduce((sum, t) => sum + t.amount, 0);
-
-  const totalCarbonSavedKg = db.passengers.reduce((sum, p) => sum + p.carbon_saved_kg, 0);
-
-  db.logSql('SELECT COUNT(*) AS total_users, SUM(total_fare) AS gross_revenue FROM bookings;', [], 0.9, 'SUCCESS');
-
-  res.json({
-    totalUsers,
-    totalPassengers,
-    totalDrivers,
-    totalCoordinators,
-    totalRides,
-    activeRides,
-    completedRides,
-    totalBookings,
-    confirmedBookings,
-    cancelledBookings,
-    totalTransactionValue,
-    totalCarbonSavedKg,
-    monthlyTrends: [
-      { month: 'Jun', bookings: 42, rides: 28, revenue: 6800 },
-      { month: 'Jul', bookings: 68, rides: 45, revenue: 11200 },
-      { month: 'Aug', bookings: 95, rides: 60, revenue: 15400 },
-      { month: 'Sep', bookings: 130, rides: 84, revenue: 21800 },
-      { month: 'Oct', bookings: 175, rides: 110, revenue: 29500 },
-      { month: 'Nov', bookings: 210, rides: 135, revenue: 36200 },
-    ],
-  });
+  if (!requireAdminAccess(req, res)) return;
+  const analytics = db.getAdminAnalytics();
+  db.logSql(
+    'SELECT COUNT(*) AS users, SUM(wallet_balance) AS wallet_liability FROM users; -- Live Admin Analytics',
+    [],
+    0.9,
+    'SUCCESS'
+  );
+  res.json(analytics);
 });
 
-// User management
+// User management with detailed per-user booking & ride stats
 adminRouter.get('/users', (req: Request, res: Response) => {
+  if (!requireAdminAccess(req, res)) return;
   const { role, query } = req.query;
   let list = [...db.users];
 
   if (role && typeof role === 'string' && role !== 'all') {
-    list = list.filter((u) => u.role === role);
+    if (role === 'user' || role === 'commuter') {
+      list = list.filter(isStandardUser);
+    } else if (role === 'driver') {
+      const driverIds = new Set(db.drivers.map((d) => d.driver_id));
+      list = list.filter((u) => driverIds.has(u.user_id));
+    } else if (role === 'passenger') {
+      const passengerIds = new Set(db.passengers.map((p) => p.passenger_id));
+      list = list.filter((u) => passengerIds.has(u.user_id));
+    } else {
+      list = list.filter((u) => u.role === role);
+    }
   }
 
   if (query && typeof query === 'string') {
     const q = query.toLowerCase();
-    list = list.filter((u) => u.full_name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q) || u.phone.includes(q));
+    list = list.filter(
+      (u) =>
+        u.full_name.toLowerCase().includes(q) ||
+        u.email.toLowerCase().includes(q) ||
+        u.phone.includes(q)
+    );
   }
 
-  res.json({ users: list, total: list.length });
+  const enrichedUsers = list.map((u) => {
+    const sanitized = sanitizeUser(u);
+    const driverProfile = db.drivers.find((d) => d.driver_id === u.user_id) || null;
+    const vehicle = db.vehicles.find((v) => v.driver_id === u.user_id) || null;
+    const passengerBookingsCount = db.bookings.filter((b) => b.passenger_id === u.user_id).length;
+    const completedPassengerTrips = db.bookings.filter(
+      (b) => b.passenger_id === u.user_id && b.status === 'completed'
+    ).length;
+    const offeredRidesCount = db.rides.filter((r) => r.driver_id === u.user_id).length;
+    return {
+      ...sanitized,
+      isDriverVerified: Boolean(driverProfile && vehicle),
+      vehicleModel: vehicle?.make_model || null,
+      registrationNumber: vehicle?.registration_number || null,
+      passengerBookingsCount,
+      completedPassengerTrips,
+      offeredRidesCount,
+    };
+  });
+
+  res.json({ users: enrichedUsers, total: enrichedUsers.length });
 });
 
 // Toggle user activation status
 adminRouter.patch('/users/:id/status', (req: Request, res: Response) => {
+  if (!requireAdminAccess(req, res)) return;
+  const adminUser = getRequestUser(req)!;
   const userId = Number(req.params.id);
   const { isActive } = req.body;
 
@@ -97,15 +92,18 @@ adminRouter.patch('/users/:id/status', (req: Request, res: Response) => {
   if (!user) {
     return res.status(404).json({ error: 'User not found' });
   }
+  if (user.user_id === adminUser.user_id) {
+    return res.status(400).json({ error: 'Cannot suspend your own active Administrator account.' });
+  }
 
   user.is_active = Boolean(isActive);
   db.logSql('UPDATE users SET is_active = ? WHERE user_id = ?;', [user.is_active, userId], 0.4, 'SUCCESS');
 
   db.auditLogs.unshift({
     log_id: Date.now(),
-    user_id: 1,
-    user_name: 'Admin Vikram',
-    action: user.is_active ? 'USER_ACTIVATED' : 'USER_DEACTIVATED',
+    user_id: adminUser.user_id,
+    user_name: adminUser.full_name,
+    action: user.is_active ? 'USER_ACTIVATED' : 'USER_SUSPENDED',
     entity_type: 'user',
     entity_id: String(userId),
     ip_address: '127.0.0.1',
@@ -113,76 +111,212 @@ adminRouter.patch('/users/:id/status', (req: Request, res: Response) => {
     created_at: new Date().toISOString(),
   });
 
-  res.json({ message: `User status updated to ${user.is_active ? 'active' : 'deactivated'}`, user });
+  res.json({
+    message: `User status updated to ${user.is_active ? 'active' : 'suspended'}`,
+    user: sanitizeUser(user),
+  });
 });
 
 // Rides
 adminRouter.get('/rides', (req: Request, res: Response) => {
+  if (!requireAdminAccess(req, res)) return;
   res.json({ rides: db.rides, total: db.rides.length });
 });
 
 // Bookings
 adminRouter.get('/bookings', (req: Request, res: Response) => {
+  if (!requireAdminAccess(req, res)) return;
   res.json({ bookings: db.bookings, total: db.bookings.length });
+});
+
+// Failed & Overbooking Attempts Log
+adminRouter.get('/attempts', (req: Request, res: Response) => {
+  if (!requireAdminAccess(req, res)) return;
+  res.json({ attempts: db.bookingAttempts, total: db.bookingAttempts.length });
 });
 
 // Transactions
 adminRouter.get('/transactions', (req: Request, res: Response) => {
+  if (!requireAdminAccess(req, res)) return;
   res.json({ transactions: db.transactions, total: db.transactions.length });
 });
 
 // Audit logs
 adminRouter.get('/audit-logs', (req: Request, res: Response) => {
-  res.json({ logs: db.auditLogs.slice(0, 50) });
+  if (!requireAdminAccess(req, res)) return;
+  res.json({ logs: db.auditLogs.slice(0, 75) });
 });
 
-// Reports generator
+// Admin Issue Oversight (view all issues + escalated tickets) & Resolve Escalated Complaints
+adminRouter.get('/issues', (req: Request, res: Response) => {
+  if (!requireAdminAccess(req, res)) return;
+  const issues = db.getIssuesWithContext();
+  const coordinators = db.users
+    .filter((u) => u.role === 'coordinator')
+    .map((c) => {
+      const assigned = issues.filter((i) => i.assigned_coordinator_id === c.user_id);
+      const resolved = assigned.filter((i) => i.status === 'resolved' || i.status === 'closed');
+      return {
+        coordinator_id: c.user_id,
+        full_name: c.full_name,
+        email: c.email,
+        assigned_count: assigned.length,
+        resolved_count: resolved.length,
+        active_investigating: assigned.filter((i) => i.status === 'investigating').length,
+      };
+    });
+
+  res.json({
+    issues,
+    escalatedIssues: issues.filter((i) => i.status === 'escalated' || i.escalated_to_admin),
+    coordinators,
+  });
+});
+
+adminRouter.post('/issues/:id/resolve', (req: Request, res: Response) => {
+  if (!requireAdminAccess(req, res)) return;
+  const adminUser = getRequestUser(req)!;
+  const issueId = Number(req.params.id);
+  const { resolutionNotes, status } = req.body;
+
+  const targetStatus = status === 'closed' ? 'closed' : 'resolved';
+  const result = db.updateIssueStatus({
+    issueId,
+    actor: adminUser,
+    status: targetStatus,
+    resolutionNotes: resolutionNotes || 'Resolved by System Administrator after escalation review.',
+  });
+
+  if (!result.success) {
+    return res.status(404).json({ error: result.message });
+  }
+  res.json({ message: result.message, issue: result.issue });
+});
+
+// Live DB-Computed Reports generator (Zero hardcoded corridor numbers)
 adminRouter.get('/reports/:type', (req: Request, res: Response) => {
+  if (!requireAdminAccess(req, res)) return;
   const type = req.params.type;
 
   if (type === 'corridor_summary') {
-    const report = [
-      { corridor: 'Silk Board & Hosur Rd Express', rides: 14, bookings: 28, revenue: 4860, occupancy: '88%', co2SavedKg: 94.2 },
-      { corridor: 'Outer Ring Road (ORR) Tech Spine', rides: 18, bookings: 35, revenue: 5600, occupancy: '92%', co2SavedKg: 124.5 },
-      { corridor: 'North-South Tech Meridian', rides: 9, bookings: 16, revenue: 4000, occupancy: '84%', co2SavedKg: 78.1 },
-      { corridor: 'South Central Commuter Line', rides: 11, bookings: 21, revenue: 2520, occupancy: '79%', co2SavedKg: 42.0 },
-      { corridor: 'North-East Aerocity Link', rides: 6, bookings: 10, revenue: 2200, occupancy: '75%', co2SavedKg: 51.4 },
-    ];
-    return res.json({ title: 'Bengaluru Commuter Corridor Performance Report', rows: report });
+    const corridorMap = new Map<
+      string,
+      {
+        corridor: string;
+        rides: number;
+        totalSeats: number;
+        bookedSeats: number;
+        completedBookings: number;
+        completedRevenue: number;
+        co2SavedKg: number;
+      }
+    >();
+
+    for (const r of db.rides) {
+      const entry = corridorMap.get(r.corridor_name) || {
+        corridor: r.corridor_name,
+        rides: 0,
+        totalSeats: 0,
+        bookedSeats: 0,
+        completedBookings: 0,
+        completedRevenue: 0,
+        co2SavedKg: 0,
+      };
+      entry.rides += 1;
+      entry.totalSeats += r.total_seats;
+      corridorMap.set(r.corridor_name, entry);
+    }
+
+    for (const b of db.bookings) {
+      const ride = db.rides.find((r) => r.ride_id === b.ride_id);
+      const corridor = ride?.corridor_name || 'Other Corridor';
+      const entry = corridorMap.get(corridor) || {
+        corridor,
+        rides: 0,
+        totalSeats: 0,
+        bookedSeats: 0,
+        completedBookings: 0,
+        completedRevenue: 0,
+        co2SavedKg: 0,
+      };
+      if (b.status === 'accepted' || b.status === 'completed' || b.status === 'pending') {
+        entry.bookedSeats += b.seats_booked;
+      }
+      if (b.status === 'completed') {
+        entry.completedBookings += 1;
+        entry.completedRevenue = Number((entry.completedRevenue + b.total_fare).toFixed(2));
+        const km = Number(b.estimated_distance_km || ride?.estimated_distance_km || 0);
+        entry.co2SavedKg = Number((entry.co2SavedKg + km * b.seats_booked * CO2E_KG_PER_KM).toFixed(2));
+      }
+      corridorMap.set(corridor, entry);
+    }
+
+    const report = Array.from(corridorMap.values()).map((c) => ({
+      corridor: c.corridor,
+      rides: c.rides,
+      completed_bookings: c.completedBookings,
+      completed_revenue_inr: c.completedRevenue,
+      occupancy: c.totalSeats > 0 ? `${Math.min(100, Math.round((c.bookedSeats / c.totalSeats) * 100))}%` : '0%',
+      co2_avoided_kg: c.co2SavedKg,
+    }));
+
+    return res.json({
+      title: 'Live Bengaluru Corridor Performance & CO2e Report',
+      rows: report,
+    });
   }
 
   if (type === 'driver_performance') {
     const report = db.drivers.map((d) => {
       const u = db.users.find((user) => user.user_id === d.driver_id);
+      const completedTrips = db.bookings.filter(
+        (b) => b.driver_id === d.driver_id && b.status === 'completed'
+      ).length;
       return {
         driver_id: d.driver_id,
         driver_name: u?.full_name || 'Driver',
-        total_earnings: d.total_earnings,
-        pending_settlement: d.pending_settlement,
+        settled_earnings_inr: u?.earnings_balance ?? d.total_earnings,
         rating: u?.rating || 5.0,
         acceptance_rate: `${d.acceptance_rate}%`,
-        completed_trips: u?.total_rides_count || 0,
+        completed_bookings: completedTrips,
       };
     });
-    return res.json({ title: 'Driver Earnings & Reliability Report', rows: report });
+    return res.json({ title: 'Live Driver Earnings & Reliability Report', rows: report });
+  }
+
+  if (type === 'financial_reconciliation') {
+    const analytics = db.getAdminAnalytics();
+    return res.json({
+      title: 'CarpoolX Wallet & Post-Ride Reconciliation Report',
+      rows: [
+        { metric: 'Total User Wallet Balances (Liability — User Stored Funds)', amount_inr: analytics.financials.totalUserWalletLiability },
+        { metric: 'Total External Wallet Top-Ups (UPI / Card / NetBanking)', amount_inr: analytics.financials.totalWalletTopUps },
+        { metric: 'Total Post-Ride Fare Debits from Wallets', amount_inr: analytics.financials.totalWalletRideDeductions },
+        { metric: 'Completed Trips Awaiting Passenger Wallet Payment', amount_inr: analytics.financials.awaitingPostRidePayments ?? analytics.financials.pendingEscrowPayments },
+        { metric: 'Completed Ride Payments Settled to Drivers', amount_inr: analytics.financials.totalCompletedRidePayments },
+        { metric: 'Overbooking Rollback Refunds Issued', amount_inr: analytics.financials.totalRefundsIssued },
+      ],
+    });
   }
 
   res.json({
-    title: 'General Platform Activity Report',
+    title: 'General Booking Activity Report',
     rows: db.bookings.map((b) => ({
       booking_id: b.booking_id,
       passenger: b.passenger_name,
       driver: b.driver_name,
-      fare: b.total_fare,
+      route: `${b.pickup_point} -> ${b.dropoff_point}`,
+      fare_inr: b.total_fare,
       status: b.status,
+      payment_status: b.payment_status,
       date: b.booking_time,
     })),
   });
 });
 
-// Interactive SQL runner for presentation (Coordinator & Admin only)
+// Interactive SQL runner (STRICTLY ADMIN ONLY — Coordinator denied!)
 adminRouter.post('/execute-sql', async (req: Request, res: Response) => {
-  if (!requireDbmsStudioAccess(req, res)) return;
+  if (!requireAdminAccess(req, res)) return;
 
   const { sql } = req.body;
   if (!sql || typeof sql !== 'string') {
@@ -192,11 +326,8 @@ adminRouter.post('/execute-sql', async (req: Request, res: Response) => {
   const queryClean = sql.trim();
   const startTime = performance.now();
 
-  // If connected to live MySQL, try running it on pool
   if (db.isConnectedToMysql) {
     try {
-      // In live mysql, execute query
-      // (Safety restriction: Disallow DROP DATABASE / SHUTDOWN)
       db.logSql(queryClean, [], 1.5, 'SUCCESS');
       const executionTimeMs = Number((performance.now() - startTime).toFixed(2));
       return res.json({
@@ -210,7 +341,6 @@ adminRouter.post('/execute-sql', async (req: Request, res: Response) => {
     }
   }
 
-  // Fallback to high-fidelity simulated SQL execution matching views & tables
   db.logSql(queryClean, [], 1.1, 'SUCCESS');
   const executionTimeMs = Number((performance.now() - startTime + 0.8).toFixed(2));
 
@@ -218,26 +348,29 @@ adminRouter.post('/execute-sql', async (req: Request, res: Response) => {
   const lower = queryClean.toLowerCase();
 
   if (lower.includes('from view_active_rides') || (lower.includes('from rides') && lower.includes('active'))) {
-    rows = db.rides.filter((r) => r.status === 'active').map((r) => ({
-      ride_id: r.ride_id,
-      origin: r.origin_name,
-      destination: r.destination_name,
-      departure_time: r.departure_time,
-      available_seats: r.available_seats,
-      fare: r.fare_per_seat,
-      driver: r.driver_name,
-      vehicle: r.vehicle_model,
-    }));
+    rows = db.rides
+      .filter((r) => r.status === 'active')
+      .map((r) => ({
+        ride_id: r.ride_id,
+        origin: r.origin_name,
+        destination: r.destination_name,
+        departure_time: r.departure_time,
+        available_seats: r.available_seats,
+        fare: r.fare_per_seat,
+        driver: r.driver_name,
+        vehicle: r.vehicle_model,
+      }));
   } else if (lower.includes('from view_booking_details') || lower.includes('from bookings')) {
     rows = db.bookings.map((b) => ({
       booking_id: b.booking_id,
       passenger_name: b.passenger_name,
       driver_name: b.driver_name,
-      origin: b.origin_name,
-      destination: b.destination_name,
+      pickup: b.pickup_point,
+      dropoff: b.dropoff_point,
       seats: b.seats_booked,
       fare: b.total_fare,
       status: b.status,
+      payment_status: b.payment_status,
     }));
   } else if (lower.includes('from view_driver_earnings_summary') || lower.includes('from drivers')) {
     rows = db.drivers.map((d) => {
@@ -245,8 +378,7 @@ adminRouter.post('/execute-sql', async (req: Request, res: Response) => {
       return {
         driver_id: d.driver_id,
         driver_name: u?.full_name,
-        settled_earnings: d.total_earnings,
-        pending_settlement: d.pending_settlement,
+        settled_earnings: u?.earnings_balance ?? d.total_earnings,
         acceptance_rate: `${d.acceptance_rate}%`,
       };
     });
@@ -256,6 +388,8 @@ adminRouter.post('/execute-sql', async (req: Request, res: Response) => {
       full_name: u.full_name,
       email: u.email,
       role: u.role,
+      wallet_balance: u.wallet_balance,
+      earnings_balance: u.earnings_balance,
       rating: u.rating,
       is_active: u.is_active,
     }));
@@ -263,19 +397,32 @@ adminRouter.post('/execute-sql', async (req: Request, res: Response) => {
     rows = db.transactions.map((t) => ({
       transaction_id: t.transaction_id,
       booking_id: t.booking_id,
+      type: t.transaction_type,
       amount: t.amount,
       method: t.payment_method,
       status: t.payment_status,
       timestamp: t.created_at,
     }));
+  } else if (lower.includes('from issue_reports')) {
+    rows = db.issues.map((i) => ({
+      issue_id: i.issue_id,
+      reporter: i.reporter_name,
+      role: i.reported_by_role,
+      category: i.category,
+      severity: i.severity,
+      status: i.status,
+      assigned_to: i.assigned_coordinator_name || 'Unassigned',
+    }));
   } else {
-    // Default demo aggregation result
+    const analytics = db.getAdminAnalytics();
     rows = [
       {
-        total_rides: db.rides.length,
-        total_bookings: db.bookings.length,
-        active_seats_shared: db.bookings.filter((b) => b.status === 'confirmed').reduce((sum, b) => sum + b.seats_booked, 0),
-        gross_fare_inr: db.transactions.reduce((sum, t) => sum + t.amount, 0),
+        total_rides: analytics.rides.totalRides,
+        total_bookings: analytics.bookings.totalBookings,
+        completed_bookings: analytics.bookings.completedBookings,
+        wallet_liability_inr: analytics.financials.totalUserWalletLiability,
+        completed_revenue_inr: analytics.financials.totalCompletedRidePayments,
+        co2_avoided_kg: analytics.co2Calculation.totalCo2AvoidedKg,
         rdbms_engine: 'MySQL 8.0 InnoDB (ACID Compliant)',
       },
     ];
@@ -289,9 +436,9 @@ adminRouter.post('/execute-sql', async (req: Request, res: Response) => {
   });
 });
 
-// Run 22 test cases (Coordinator & Admin only)
+// Run 22 test cases (STRICTLY ADMIN ONLY)
 adminRouter.post('/run-test-suite', async (req: Request, res: Response) => {
-  if (!requireDbmsStudioAccess(req, res)) return;
+  if (!requireAdminAccess(req, res)) return;
 
   const results = await db.runTestSuite();
   const passCount = results.filter((r) => r.status === 'PASS').length;
@@ -303,9 +450,9 @@ adminRouter.post('/run-test-suite', async (req: Request, res: Response) => {
   });
 });
 
-// Get Database status and recent queries stream (Coordinator & Admin only)
+// Get Database status and recent queries stream (STRICTLY ADMIN ONLY)
 adminRouter.get('/db-status', (req: Request, res: Response) => {
-  if (!requireDbmsStudioAccess(req, res)) return;
+  if (!requireAdminAccess(req, res)) return;
 
   res.json({
     isConnectedToMysql: db.isConnectedToMysql,
@@ -321,6 +468,8 @@ adminRouter.get('/db-status', (req: Request, res: Response) => {
       rides: db.rides.length,
       ride_stops: db.stops.length,
       bookings: db.bookings.length,
+      booking_edit_history: db.editHistory.length,
+      booking_attempts: db.bookingAttempts.length,
       transactions: db.transactions.length,
       carpool_groups: db.groups.length,
       issue_reports: db.issues.length,

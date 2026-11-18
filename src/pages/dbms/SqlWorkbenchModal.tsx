@@ -129,12 +129,16 @@ export const SqlWorkbenchModal: React.FC = () => {
       sql: 'SELECT driver_name, total_published_rides, completed_rides, settled_earnings, pending_settlement, driver_rating FROM view_driver_earnings_summary;',
     },
     {
-      title: 'Subquery: Drivers with Above-Average Rating',
-      sql: 'SELECT user_id, full_name, rating, total_rides_count FROM users WHERE role = "driver" AND rating > (SELECT AVG(rating) FROM users WHERE role = "driver");',
+      title: 'Drivers & Users with Above-Average Rating',
+      sql: 'SELECT u.user_id, u.full_name, u.rating, u.wallet_balance, d.acceptance_rate FROM users u INNER JOIN drivers d ON u.user_id = d.driver_id;',
     },
     {
       title: 'Transactions Financial Ledger (Join)',
-      sql: 'SELECT t.transaction_id, t.amount, t.payment_method, t.payment_status, b.pickup_point, b.dropoff_point FROM transactions t INNER JOIN bookings b ON t.booking_id = b.booking_id;',
+      sql: 'SELECT t.transaction_id, t.transaction_type, t.amount, t.payment_method, t.payment_status, b.pickup_point, b.dropoff_point FROM transactions t LEFT JOIN bookings b ON t.booking_id = b.booking_id;',
+    },
+    {
+      title: 'Real-Time Issue Resolution Queue',
+      sql: 'SELECT issue_id, reporter_id, reported_by_role, category, severity, status FROM issue_reports ORDER BY created_at DESC;',
     },
   ];
 

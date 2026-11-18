@@ -20,6 +20,7 @@ import { BookRideModal } from '../components/rides/BookRideModal.tsx';
 import { Footer } from '../components/common/Footer.tsx';
 import { LocationSearchInput } from '../components/common/LocationSearchInput.tsx';
 import { bengaluruNodes } from '../data/bengaluruTransit.ts';
+import { useAuth } from '../context/AuthContext.tsx';
 
 interface ExploreRidesPageProps {
   initialOrigin?: string;
@@ -44,6 +45,7 @@ export const ExploreRidesPage: React.FC<ExploreRidesPageProps> = ({
   initialDestination = '',
   initialSeats = 1,
 }) => {
+  const { user } = useAuth();
   const [origin, setOrigin] = useState(initialOrigin);
   const [destination, setDestination] = useState(initialDestination);
   const [seats, setSeats] = useState(initialSeats);
@@ -75,7 +77,8 @@ export const ExploreRidesPage: React.FC<ExploreRidesPageProps> = ({
         dropoffLat: dCoords.lat,
         dropoffLng: dCoords.lng,
       });
-      setRides(res.rides || []);
+      const visibleRides = (res.rides || []).filter((r) => !user || r.driver_id !== user.user_id);
+      setRides(visibleRides);
       setMatchBanner(res.matchBanner || null);
     } catch (err) {
       console.error(err);
@@ -89,7 +92,7 @@ export const ExploreRidesPage: React.FC<ExploreRidesPageProps> = ({
     setDestination(initialDestination);
     setSeats(initialSeats);
     fetchRides(initialOrigin, initialDestination, initialSeats, corridorFilter);
-  }, [initialOrigin, initialDestination, initialSeats]);
+  }, [initialOrigin, initialDestination, initialSeats, user?.user_id]);
 
   useEffect(() => {
     fetchRides(origin, destination, seats, corridorFilter);
@@ -100,19 +103,21 @@ export const ExploreRidesPage: React.FC<ExploreRidesPageProps> = ({
     fetchRides(origin, destination, seats, corridorFilter);
   };
 
-  // Sorting
-  const sortedRides = [...rides].sort((a, b) => {
-    if (sortBy === 'compat') {
-      return (b.compatibility_score || 0) - (a.compatibility_score || 0);
-    }
-    if (sortBy === 'time') {
-      return new Date(a.departure_time).getTime() - new Date(b.departure_time).getTime();
-    }
-    if (sortBy === 'fare') {
-      return a.fare_per_seat - b.fare_per_seat;
-    }
-    return 0;
-  });
+  // Sorting (and defensive exclusion of user's own offered rides)
+  const sortedRides = rides
+    .filter((r) => !user || r.driver_id !== user.user_id)
+    .sort((a, b) => {
+      if (sortBy === 'compat') {
+        return (b.compatibility_score || 0) - (a.compatibility_score || 0);
+      }
+      if (sortBy === 'time') {
+        return new Date(a.departure_time).getTime() - new Date(b.departure_time).getTime();
+      }
+      if (sortBy === 'fare') {
+        return a.fare_per_seat - b.fare_per_seat;
+      }
+      return 0;
+    });
 
   return (
     <div className="min-h-screen bg-[#080E1C] text-[#F8FAFC]">

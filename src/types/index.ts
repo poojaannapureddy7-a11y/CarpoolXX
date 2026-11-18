@@ -1,4 +1,6 @@
-export type UserRole = 'passenger' | 'driver' | 'admin' | 'coordinator';
+export type UserRole = 'user' | 'passenger' | 'driver' | 'admin' | 'coordinator';
+
+export type BookingStatus = 'pending' | 'accepted' | 'rejected' | 'cancelled' | 'completed';
 
 export interface User {
   user_id: number;
@@ -6,6 +8,8 @@ export interface User {
   email: string;
   phone: string;
   role: UserRole;
+  wallet_balance: number;
+  earnings_balance: number;
   avatar_url?: string;
   is_active: boolean;
   rating: number;
@@ -16,7 +20,7 @@ export interface User {
 export interface PassengerProfile {
   passenger_id: number;
   emergency_contact: string;
-  preferred_payment_mode: 'upi' | 'card' | 'wallet' | 'cash';
+  preferred_payment_mode: 'wallet' | 'upi' | 'card' | 'cash';
   corporate_domain?: string;
   total_spent: number;
   carbon_saved_kg: number;
@@ -87,6 +91,33 @@ export interface Ride {
   compatibility_reason?: string;
 }
 
+export interface BookingEditHistory {
+  edit_id: number;
+  booking_id: number;
+  passenger_id: number;
+  previous_destination: string;
+  new_destination: string;
+  previous_distance_km: number;
+  new_distance_km: number;
+  previous_fare: number;
+  new_fare: number;
+  fare_difference: number;
+  edited_at: string;
+}
+
+export interface BookingAttemptLog {
+  attempt_id: number;
+  ride_id: number;
+  passenger_id: number;
+  passenger_name: string;
+  seats_requested: number;
+  attempted_fare: number;
+  attempt_status: 'failed' | 'overbooking';
+  failure_code: string;
+  failure_reason: string;
+  created_at: string;
+}
+
 export interface Booking {
   booking_id: number;
   ride_id: number;
@@ -105,27 +136,59 @@ export interface Booking {
   seats_booked: number;
   pickup_point: string;
   dropoff_point: string;
+  dropoff_lat?: number;
+  dropoff_lng?: number;
+  estimated_distance_km?: number;
   total_fare: number;
-  status: 'pending' | 'confirmed' | 'rejected' | 'cancelled' | 'completed';
+  status: BookingStatus;
   booking_time: string;
+  completed_at?: string;
+  cancelled_at?: string;
   cancellation_reason?: string;
   transaction_id?: string;
-  payment_method?: string;
-  payment_status?: string;
+  payment_method: 'wallet';
+  payment_status: 'unpaid' | 'pending' | 'paid' | 'refunded' | 'failed';
+  driver_settled?: boolean;
+  paid_at?: string;
+  edit_count?: number;
+  edit_history?: BookingEditHistory[];
 }
 
 export interface Transaction {
   transaction_id: string;
-  booking_id: number;
+  booking_id: number | null;
   passenger_id: number;
   passenger_name?: string;
-  driver_id: number;
+  driver_id: number | null;
   driver_name?: string;
   amount: number;
-  payment_method: 'upi' | 'card' | 'wallet' | 'cash' | 'simulated_instant';
+  payment_method: 'wallet' | 'upi' | 'card' | 'netbanking' | 'external_topup' | 'simulated_instant';
+  topup_source?: 'upi' | 'card' | 'netbanking';
   payment_status: 'success' | 'pending' | 'refunded' | 'failed';
   gateway_reference: string;
-  transaction_type: 'fare_payment' | 'cancellation_refund' | 'driver_payout';
+  transaction_type: 'fare_payment' | 'fare_adjustment' | 'cancellation_refund' | 'driver_payout' | 'wallet_topup';
+  parent_transaction_id?: string;
+  failure_reason?: string;
+  entry_type?: 'debit' | 'credit';
+  passenger_balance_before?: number;
+  passenger_balance_after?: number;
+  driver_balance_before?: number;
+  driver_balance_after?: number;
+  route_summary?: string;
+  created_at: string;
+}
+
+export interface WalletLedgerEntry {
+  ledger_id: number;
+  user_id: number;
+  booking_id?: number;
+  transaction_id: string;
+  entry_type: 'DEBIT' | 'CREDIT';
+  amount: number;
+  balance_before: number;
+  balance_after: number;
+  description: string;
+  status: 'PENDING' | 'SUCCESS' | 'FAILED';
   created_at: string;
 }
 
@@ -148,20 +211,72 @@ export interface CarpoolGroup {
   }[];
 }
 
+export type IssueCategory =
+  | 'driver_delay'
+  | 'passenger_no_show'
+  | 'driver_unresponsive'
+  | 'wrong_pickup'
+  | 'incorrect_destination'
+  | 'route_deviation'
+  | 'payment_issue'
+  | 'refund_not_received'
+  | 'cancellation_dispute'
+  | 'safety_concern'
+  | 'booking_conflict'
+  | 'overbooking_conflict'
+  | 'vehicle_condition'
+  | 'billing_issue'
+  | 'technical_error'
+  | 'misconduct';
+
+export type IssueStatus = 'open' | 'investigating' | 'resolved' | 'closed' | 'escalated';
+
+export interface IssueMessage {
+  message_id: number;
+  issue_id: number;
+  sender_id: number;
+  sender_name: string;
+  sender_role: 'passenger' | 'driver' | 'coordinator' | 'admin';
+  message: string;
+  created_at: string;
+}
+
+export interface IssueHistoryEntry {
+  history_id: number;
+  issue_id: number;
+  actor_id: number;
+  actor_name: string;
+  actor_role: string;
+  action: string;
+  previous_status: string | null;
+  new_status: string;
+  notes?: string;
+  created_at: string;
+}
+
 export interface IssueReport {
   issue_id: number;
   reporter_id: number;
   reporter_name: string;
+  reported_by_role: 'passenger' | 'driver';
   ride_id?: number;
   booking_id?: number;
-  category: 'driver_delay' | 'passenger_no_show' | 'route_deviation' | 'overbooking_conflict' | 'vehicle_condition' | 'billing_issue';
+  category: IssueCategory;
   severity: 'low' | 'medium' | 'high' | 'critical';
-  status: 'open' | 'investigating' | 'resolved' | 'closed';
+  status: IssueStatus;
   description: string;
   assigned_coordinator_id?: number;
   assigned_coordinator_name?: string;
   resolution_notes?: string;
+  escalated_to_admin?: boolean;
   created_at: string;
+  updated_at?: string;
+  resolved_at?: string;
+  messages?: IssueMessage[];
+  resolution_history?: IssueHistoryEntry[];
+  related_booking?: Partial<Booking> | null;
+  related_ride?: Partial<Ride> | null;
+  related_transactions?: Transaction[];
 }
 
 export interface Notification {
@@ -169,7 +284,14 @@ export interface Notification {
   user_id: number;
   title: string;
   message: string;
-  type: 'booking_confirmed' | 'booking_cancelled' | 'seat_request' | 'ride_update' | 'payment_success' | 'system_alert';
+  type:
+    | 'booking_confirmed'
+    | 'booking_cancelled'
+    | 'seat_request'
+    | 'ride_update'
+    | 'payment_success'
+    | 'issue_update'
+    | 'system_alert';
   is_read: boolean;
   created_at: string;
 }

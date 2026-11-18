@@ -1,136 +1,186 @@
-import { Router, Request, Response } from 'express';
+import { Router, Request, Response, NextFunction } from 'express';
 import { db } from '../db.ts';
+import { getRequestUser } from '../auth-utils.ts';
+import { IssueStatus } from '../../types';
 
 export const coordinatorRouter = Router();
 
-// Operational metrics for Carpool Coordinator
+coordinatorRouter.use((req: Request, res: Response, next: NextFunction) => {
+  const user = getRequestUser(req);
+  if (!user || (user.role !== 'coordinator' && user.role !== 'admin')) {
+    return res.status(403).json({
+      error: 'Coordinator security credentials required to access the Issue Resolution Center.',
+    });
+  }
+  next();
+});
+
+// Live Issue & Operations Overview KPIs for Coordinator
 coordinatorRouter.get('/overview', (req: Request, res: Response) => {
-  const pendingRequests = db.bookings.filter((b) => b.status === 'pending').length;
+  const issues = db.issues;
+  const totalIssues = issues.length;
+  const openIssues = issues.filter((i) => i.status === 'open').length;
+  const investigatingIssues = issues.filter((i) => i.status === 'investigating').length;
+  const escalatedIssues = issues.filter((i) => i.status === 'escalated').length;
+  const resolvedIssues = issues.filter((i) => i.status === 'resolved' || i.status === 'closed').length;
+  const highPriorityIssues = issues.filter(
+    (i) => (i.severity === 'high' || i.severity === 'critical') && i.status !== 'resolved' && i.status !== 'closed'
+  ).length;
+  const safetyIssues = issues.filter(
+    (i) => (i.category === 'safety_concern' || i.category === 'misconduct') && i.status !== 'resolved' && i.status !== 'closed'
+  ).length;
+
   const activeGroups = db.groups.filter((g) => g.status === 'active').length;
-  const confirmedBookings = db.bookings.filter((b) => b.status === 'confirmed').length;
-  const openIssues = db.issues.filter((i) => i.status === 'open' || i.status === 'investigating').length;
+  const activeRidesMonitored = db.rides.filter((r) => r.status === 'active').length;
 
   res.json({
-    pendingRequests,
-    activeGroups,
-    confirmedBookings,
+    totalIssues,
     openIssues,
-    totalRidesMonitored: db.rides.length,
+    investigatingIssues,
+    escalatedIssues,
+    resolvedIssues,
+    highPriorityIssues,
+    safetyIssues,
+    activeGroups,
+    activeRidesMonitored,
+    lastUpdatedAt: new Date().toISOString(),
   });
 });
 
-// Unassigned passenger requests for corridor matching
-coordinatorRouter.get('/requests', (req: Request, res: Response) => {
-  // Pending bookings or general requests along Bengaluru tech corridors
-  const requests = [
-    {
-      request_id: 'REQ-BLR-01',
-      passenger_name: 'Pooja Reddy',
-      passenger_email: 'pooja.r@biotech.in',
-      phone: '+91 97410 77123',
-      pickup_location: 'Indiranagar Metro Station',
-      pickup_lat: 12.978369,
-      pickup_lng: 77.640836,
-      destination_location: 'Electronic City Phase 1',
-      destination_lat: 12.839939,
-      destination_lng: 77.677003,
-      travel_date: '2026-11-12T09:30:00Z',
-      seats_requested: 1,
-      status: 'matching_in_progress',
-      preferred_corridor: 'Hosur Road Elevated Corridor',
-    },
-    {
-      request_id: 'REQ-BLR-02',
-      passenger_name: 'Manish Verma',
-      passenger_email: 'm.verma@fintech.io',
-      phone: '+91 97410 88234',
-      pickup_location: 'Koramangala Sony World',
-      pickup_lat: 12.935193,
-      pickup_lng: 77.624481,
-      destination_location: 'Whitefield ITPL',
-      destination_lat: 12.986345,
-      destination_lng: 77.734458,
-      travel_date: '2026-11-12T11:00:00Z',
-      seats_requested: 2,
-      status: 'pending_coordinator_pairing',
-      preferred_corridor: 'Outer Ring Road (ORR) Spine',
-    },
-    {
-      request_id: 'REQ-BLR-03',
-      passenger_name: 'Divya Nambiar',
-      passenger_email: 'divya.n@aerospace.org',
-      phone: '+91 97410 99345',
-      pickup_location: 'Hebbal Flyover',
-      pickup_lat: 13.035847,
-      pickup_lng: 77.597022,
-      destination_location: 'Indiranagar 100ft Road',
-      destination_lat: 12.978369,
-      destination_lng: 77.640836,
-      travel_date: '2026-11-12T14:00:00Z',
-      seats_requested: 1,
-      status: 'matching_in_progress',
-      preferred_corridor: 'North-Central Link',
-    },
-  ];
-
-  res.json({ requests });
-});
-
-// Coordinator intelligent match recommendation
-coordinatorRouter.post('/match', (req: Request, res: Response) => {
-  const { pickupLat, pickupLng, dropoffLat, dropoffLng, departureTime, seatsRequested } = req.body;
-
-  const matches = db.rides
-    .filter((r) => r.status === 'active' && r.available_seats >= (seatsRequested || 1))
-    .map((ride) => {
-      const compat = db.calculateRideCompatibility(
-        ride,
-        pickupLat ? Number(pickupLat) : undefined,
-        pickupLng ? Number(pickupLng) : undefined,
-        dropoffLat ? Number(dropoffLat) : undefined,
-        dropoffLng ? Number(dropoffLng) : undefined,
-        departureTime
-      );
-      return {
-        ride,
-        compatibilityScore: compat.score,
-        compatibilityReason: compat.reason,
-      };
-    })
-    .sort((a, b) => b.compatibilityScore - a.compatibilityScore);
-
-  db.logSql('SELECT * FROM view_active_rides WHERE available_seats >= ? ORDER BY departure_time;', [seatsRequested || 1], 0.7, 'SUCCESS');
-
-  res.json({ matches });
-});
-
-// Active Carpool Groups
+// Live Active Carpool Groups (secondary operational view)
 coordinatorRouter.get('/groups', (req: Request, res: Response) => {
   res.json({ groups: db.groups });
 });
 
-// Issue Reports
+// Searchable & Filterable Real-Time Issue Queue
 coordinatorRouter.get('/issues', (req: Request, res: Response) => {
-  res.json({ issues: db.issues });
+  const { status, severity, role, category, q } = req.query;
+  let list = db.getIssuesWithContext();
+
+  if (status && typeof status === 'string' && status !== 'all') {
+    list = list.filter((i) => i.status === status);
+  }
+  if (severity && typeof severity === 'string' && severity !== 'all') {
+    list = list.filter((i) => i.severity === severity);
+  }
+  if (role && typeof role === 'string' && role !== 'all') {
+    list = list.filter((i) => i.reported_by_role === role);
+  }
+  if (category && typeof category === 'string' && category !== 'all') {
+    list = list.filter((i) => i.category === category);
+  }
+  if (q && typeof q === 'string' && q.trim()) {
+    const term = q.trim().toLowerCase();
+    list = list.filter(
+      (i) =>
+        String(i.issue_id).includes(term) ||
+        i.reporter_name.toLowerCase().includes(term) ||
+        i.description.toLowerCase().includes(term) ||
+        i.category.toLowerCase().includes(term) ||
+        (i.booking_id && String(i.booking_id).includes(term)) ||
+        (i.ride_id && String(i.ride_id).includes(term))
+    );
+  }
+
+  db.logSql('SELECT * FROM issue_reports ORDER BY updated_at DESC;', [], 0.6, 'SUCCESS');
+
+  res.json({
+    issues: list,
+    total: list.length,
+    syncedAt: new Date().toISOString(),
+  });
 });
 
-// Resolve issue ticket
+// Self-assign an issue to the signed-in coordinator
+coordinatorRouter.post('/issues/:id/assign', (req: Request, res: Response) => {
+  const authUser = getRequestUser(req)!;
+  const issueId = Number(req.params.id);
+  const result = db.assignIssue(issueId, authUser);
+  if (!result.success) {
+    return res.status(404).json({ error: result.message });
+  }
+  res.json({ message: result.message, issue: result.issue });
+});
+
+// Update issue status (open | investigating | resolved | closed | escalated) + resolution notes
+coordinatorRouter.patch('/issues/:id/status', (req: Request, res: Response) => {
+  const authUser = getRequestUser(req)!;
+  const issueId = Number(req.params.id);
+  const { status, resolutionNotes, escalateToAdmin } = req.body;
+
+  const allowed: IssueStatus[] = ['open', 'investigating', 'resolved', 'closed', 'escalated'];
+  if (!allowed.includes(status)) {
+    return res.status(400).json({ error: `Invalid issue status '${status}'.` });
+  }
+
+  const result = db.updateIssueStatus({
+    issueId,
+    actor: authUser,
+    status,
+    resolutionNotes,
+    escalateToAdmin: Boolean(escalateToAdmin),
+  });
+
+  if (!result.success) {
+    return res.status(404).json({ error: result.message });
+  }
+  res.json({ message: result.message, issue: result.issue });
+});
+
+// Two-way coordinator reply on issue ticket
+coordinatorRouter.post('/issues/:id/reply', (req: Request, res: Response) => {
+  const authUser = getRequestUser(req)!;
+  const issueId = Number(req.params.id);
+  const { message } = req.body;
+
+  const result = db.replyToIssue({
+    issueId,
+    sender: authUser,
+    senderRole: authUser.role === 'admin' ? 'admin' : 'coordinator',
+    message: message || '',
+  });
+
+  if (!result.success) {
+    return res.status(400).json({ error: result.message });
+  }
+  res.json({ message: result.message, issue: result.issue, reply: result.reply });
+});
+
+// Escalate issue to Admin Review Queue
+coordinatorRouter.post('/issues/:id/escalate', (req: Request, res: Response) => {
+  const authUser = getRequestUser(req)!;
+  const issueId = Number(req.params.id);
+  const { reason } = req.body;
+
+  const result = db.updateIssueStatus({
+    issueId,
+    actor: authUser,
+    status: 'escalated',
+    resolutionNotes: reason || 'Escalated to Administrator for policy or financial review.',
+    escalateToAdmin: true,
+  });
+
+  if (!result.success) {
+    return res.status(404).json({ error: result.message });
+  }
+  res.json({ message: result.message, issue: result.issue });
+});
+
+// Backward-compatible quick resolve endpoint
 coordinatorRouter.post('/issues/:id/resolve', (req: Request, res: Response) => {
+  const authUser = getRequestUser(req)!;
   const issueId = Number(req.params.id);
   const { resolutionNotes } = req.body;
 
-  const issue = db.issues.find((i) => i.issue_id === issueId);
-  if (!issue) {
-    return res.status(404).json({ error: 'Issue ticket not found.' });
-  }
-
-  issue.status = 'resolved';
-  issue.resolution_notes = resolutionNotes || 'Resolved through operational coordinator intervention.';
-
-  db.logSql('UPDATE issue_reports SET status = ?, resolution_notes = ? WHERE issue_id = ?;', ['resolved', issue.resolution_notes, issueId], 0.6, 'SUCCESS');
-
-  res.json({
-    message: 'Issue report resolved successfully.',
-    issue,
+  const result = db.updateIssueStatus({
+    issueId,
+    actor: authUser,
+    status: 'resolved',
+    resolutionNotes: resolutionNotes || 'Resolved through operational coordinator intervention.',
   });
+
+  if (!result.success) {
+    return res.status(404).json({ error: result.message });
+  }
+  res.json({ message: 'Issue report resolved successfully.', issue: result.issue });
 });

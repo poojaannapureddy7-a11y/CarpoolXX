@@ -1,5 +1,6 @@
 import { Router, Request, Response } from 'express';
 import { db } from '../db.ts';
+import { getRequestUser, isStandardUser } from '../auth-utils.ts';
 
 export const ridesRouter = Router();
 
@@ -56,8 +57,15 @@ function isRideNearCoords(ride: any, lat: number, lng: number, radiusKm = 6.5): 
 // Search rides with intelligent matching & automatic connecting corridor fallback
 ridesRouter.get('/', (req: Request, res: Response) => {
   const { origin, destination, seats, date, corridor, pickupLat, pickupLng, dropoffLat, dropoffLng } = req.query;
+  const authUser = getRequestUser(req);
 
-  const activePool = db.rides.filter((r) => r.status === 'active' && r.available_seats > 0);
+  // Exclude the authenticated user's own offered rides so drivers acting as passengers never see their own rides
+  const activePool = db.rides.filter(
+    (r) =>
+      r.status === 'active' &&
+      r.available_seats > 0 &&
+      (!authUser || r.driver_id !== authUser.user_id)
+  );
   const reqSeats = seats && !isNaN(Number(seats)) ? Number(seats) : 1;
   const seatPool = activePool.filter((r) => r.available_seats >= reqSeats);
 
@@ -171,26 +179,38 @@ ridesRouter.get('/:id', (req: Request, res: Response) => {
   });
 });
 
-// Book seats on a ride (ACID Transaction)
+// Book seats on a ride (ACID Transaction — reserves seats & creates PENDING unpaid booking; Wallet paid after ride completion)
 ridesRouter.post('/:id/book', async (req: Request, res: Response) => {
-  const rideId = Number(req.params.id);
-  const { passengerId, seatsRequested, pickupPoint, dropoffPoint, paymentMethod } = req.body;
+  const authUser = getRequestUser(req);
+  if (!authUser) {
+    return res.status(401).json({ error: 'Please sign in or create a commuter account before booking a ride.' });
+  }
+  if (!isStandardUser(authUser)) {
+    return res.status(403).json({ error: 'Coordinator and Administrator accounts cannot book commuter rides.' });
+  }
 
-  if (!passengerId || !seatsRequested || seatsRequested <= 0) {
-    return res.status(400).json({ error: 'Valid passengerId and positive seatsRequested are required.' });
+  const rideId = Number(req.params.id);
+  const { seatsRequested, pickupPoint, dropoffPoint, dropoffLat, dropoffLng } = req.body;
+
+  if (!seatsRequested || Number(seatsRequested) <= 0) {
+    return res.status(400).json({ error: 'Positive seatsRequested is required.' });
   }
 
   const result = await db.executeSafeBooking({
-    passengerId: Number(passengerId),
+    passengerId: authUser.user_id,
     rideId,
     seatsRequested: Number(seatsRequested),
     pickupPoint: pickupPoint || '',
     dropoffPoint: dropoffPoint || '',
-    paymentMethod: paymentMethod || 'upi',
+    dropoffLat: dropoffLat !== undefined ? Number(dropoffLat) : undefined,
+    dropoffLng: dropoffLng !== undefined ? Number(dropoffLng) : undefined,
   });
 
   if (!result.success) {
-    const statusCode = result.statusCode === 'INSUFFICIENT_SEATS' ? 409 : 400;
+    const statusCode =
+      result.statusCode === 'INSUFFICIENT_SEATS' || result.statusCode === 'CONCURRENT_LOCK_CONFLICT'
+        ? 409
+        : 400;
     return res.status(statusCode).json({
       error: result.message,
       statusCode: result.statusCode,
@@ -201,13 +221,27 @@ ridesRouter.post('/:id/book', async (req: Request, res: Response) => {
     message: result.message,
     booking: result.booking,
     transaction: result.transaction,
+    walletBalance: result.walletBalance,
   });
 });
 
-// Driver publishes a new ride
+// Publish a new ride (any standard commuter with a registered vehicle on their user_id)
 ridesRouter.post('/', async (req: Request, res: Response) => {
+  const authUser = getRequestUser(req);
+  if (!authUser || !isStandardUser(authUser)) {
+    return res.status(403).json({ error: 'Please sign in with a commuter account to offer a ride.' });
+  }
+
+  const driverProfile = db.drivers.find((d) => d.driver_id === authUser.user_id);
+  const driverVehicle = db.vehicles.find((v) => v.driver_id === authUser.user_id);
+  if (!driverProfile || !driverVehicle) {
+    return res.status(400).json({
+      error: 'Please register your vehicle & driving license in the Offer a Ride (Driver) console before publishing a ride.',
+      statusCode: 'DRIVER_PROFILE_REQUIRED',
+    });
+  }
+
   const {
-    driverId,
     vehicleId,
     originName,
     originLat,
@@ -226,13 +260,13 @@ ridesRouter.post('/', async (req: Request, res: Response) => {
     stops,
   } = req.body;
 
-  if (!driverId || !originName || !destinationName || !departureTime || !totalSeats || !farePerSeat) {
+  if (!originName || !destinationName || !departureTime || !totalSeats || !farePerSeat) {
     return res.status(400).json({ error: 'Missing mandatory ride parameters.' });
   }
 
   const newRide = await db.publishRide({
-    driverId: Number(driverId),
-    vehicleId: Number(vehicleId) || 1,
+    driverId: authUser.user_id,
+    vehicleId: driverVehicle.vehicle_id || Number(vehicleId) || 1,
     originName,
     originLat: Number(originLat) || 12.9716,
     originLng: Number(originLng) || 77.5946,
@@ -255,3 +289,4 @@ ridesRouter.post('/', async (req: Request, res: Response) => {
     ride: newRide,
   });
 });
+

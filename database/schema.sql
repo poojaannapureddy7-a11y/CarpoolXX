@@ -12,12 +12,11 @@ CREATE DATABASE IF NOT EXISTS carpoolx
 
 USE carpoolx;
 
--- Disable foreign key checks during schema creation
 SET FOREIGN_KEY_CHECKS = 0;
 
 -- ------------------------------------------------------------------------------
 -- 1. USERS TABLE
--- Core identity table for all platform actors (Passenger, Driver, Admin, Coordinator)
+-- Core identity table for all platform actors (Single commuter account + Coordinator/Admin)
 -- ------------------------------------------------------------------------------
 DROP TABLE IF EXISTS users;
 CREATE TABLE users (
@@ -26,7 +25,9 @@ CREATE TABLE users (
   email VARCHAR(160) NOT NULL UNIQUE,
   phone VARCHAR(20) NOT NULL,
   password_hash VARCHAR(255) NOT NULL,
-  role ENUM('passenger', 'driver', 'admin', 'coordinator') NOT NULL DEFAULT 'passenger',
+  role ENUM('user', 'passenger', 'driver', 'admin', 'coordinator') NOT NULL DEFAULT 'user',
+  wallet_balance DECIMAL(10, 2) NOT NULL DEFAULT 1500.00 CHECK (wallet_balance >= 0),
+  earnings_balance DECIMAL(10, 2) NOT NULL DEFAULT 0.00 CHECK (earnings_balance >= 0),
   avatar_url VARCHAR(255) NULL,
   is_active BOOLEAN NOT NULL DEFAULT TRUE,
   rating DECIMAL(3, 2) DEFAULT 5.00,
@@ -38,13 +39,13 @@ CREATE TABLE users (
 ) ENGINE=InnoDB;
 
 -- ------------------------------------------------------------------------------
--- 2. PASSENGERS TABLE (1-to-1 extension of users for passenger-specific preferences)
+-- 2. PASSENGERS TABLE (1-to-1 extension of users for commuter preferences)
 -- ------------------------------------------------------------------------------
 DROP TABLE IF EXISTS passengers;
 CREATE TABLE passengers (
   passenger_id INT PRIMARY KEY,
   emergency_contact VARCHAR(20) NULL,
-  preferred_payment_mode ENUM('upi', 'card', 'wallet', 'cash') DEFAULT 'upi',
+  preferred_payment_mode ENUM('wallet') NOT NULL DEFAULT 'wallet',
   corporate_domain VARCHAR(100) NULL,
   total_spent DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
   carbon_saved_kg DECIMAL(8, 2) NOT NULL DEFAULT 0.00,
@@ -53,7 +54,7 @@ CREATE TABLE passengers (
 ) ENGINE=InnoDB;
 
 -- ------------------------------------------------------------------------------
--- 3. DRIVERS TABLE (1-to-1 extension of users for driver credentials)
+-- 3. DRIVERS TABLE (Optional 1-to-1 extension of users when offering rides)
 -- ------------------------------------------------------------------------------
 DROP TABLE IF EXISTS drivers;
 CREATE TABLE drivers (
@@ -70,7 +71,6 @@ CREATE TABLE drivers (
 
 -- ------------------------------------------------------------------------------
 -- 4. VEHICLES TABLE
--- Motor vehicles registered by drivers for carpooling
 -- ------------------------------------------------------------------------------
 DROP TABLE IF EXISTS vehicles;
 CREATE TABLE vehicles (
@@ -90,7 +90,6 @@ CREATE TABLE vehicles (
 
 -- ------------------------------------------------------------------------------
 -- 5. RIDES TABLE
--- Published carpool journeys initiated by drivers
 -- ------------------------------------------------------------------------------
 DROP TABLE IF EXISTS rides;
 CREATE TABLE rides (
@@ -124,7 +123,6 @@ CREATE TABLE rides (
 
 -- ------------------------------------------------------------------------------
 -- 6. RIDE_STOPS TABLE
--- Intermediate pick-up / drop-off waypoints along a corridor
 -- ------------------------------------------------------------------------------
 DROP TABLE IF EXISTS ride_stops;
 CREATE TABLE ride_stops (
@@ -143,7 +141,7 @@ CREATE TABLE ride_stops (
 
 -- ------------------------------------------------------------------------------
 -- 7. BOOKINGS TABLE
--- Seat reservations made by passengers
+-- Upfront CarpoolX Wallet payment at confirmation; independent per booking_id.
 -- ------------------------------------------------------------------------------
 DROP TABLE IF EXISTS bookings;
 CREATE TABLE bookings (
@@ -153,44 +151,121 @@ CREATE TABLE bookings (
   seats_booked INT NOT NULL DEFAULT 1 CHECK (seats_booked > 0),
   pickup_point VARCHAR(150) NOT NULL,
   dropoff_point VARCHAR(150) NOT NULL,
+  dropoff_lat DECIMAL(10, 7) NULL,
+  dropoff_lng DECIMAL(10, 7) NULL,
+  estimated_distance_km DECIMAL(6, 2) NULL,
   total_fare DECIMAL(8, 2) NOT NULL CHECK (total_fare >= 0),
-  status ENUM('pending', 'confirmed', 'rejected', 'cancelled', 'completed') NOT NULL DEFAULT 'confirmed',
+  status ENUM('pending', 'accepted', 'rejected', 'cancelled', 'completed') NOT NULL DEFAULT 'pending',
+  payment_method ENUM('wallet') NOT NULL DEFAULT 'wallet',
+  payment_status ENUM('paid', 'refunded', 'failed') NOT NULL DEFAULT 'paid',
+  transaction_id VARCHAR(64) NULL,
+  driver_settled BOOLEAN NOT NULL DEFAULT FALSE,
+  edit_count INT NOT NULL DEFAULT 0,
   booking_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  completed_at DATETIME NULL,
+  paid_at DATETIME NULL,
   cancellation_reason VARCHAR(255) NULL,
   cancelled_at DATETIME NULL,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   CONSTRAINT fk_booking_ride FOREIGN KEY (ride_id) REFERENCES rides(ride_id) ON DELETE CASCADE,
-  CONSTRAINT fk_booking_passenger FOREIGN KEY (passenger_id) REFERENCES passengers(passenger_id) ON DELETE CASCADE,
+  CONSTRAINT fk_booking_passenger FOREIGN KEY (passenger_id) REFERENCES users(user_id) ON DELETE CASCADE,
   INDEX idx_booking_passenger (passenger_id),
   INDEX idx_booking_ride (ride_id),
   INDEX idx_booking_status (status)
 ) ENGINE=InnoDB;
 
 -- ------------------------------------------------------------------------------
--- 8. TRANSACTIONS TABLE
--- Financial ledger tracking fare debits, driver payouts, and cancellations
+-- 7B. BOOKING_EDIT_HISTORY TABLE (Audit trail for pending destination edits)
+-- ------------------------------------------------------------------------------
+DROP TABLE IF EXISTS booking_edit_history;
+CREATE TABLE booking_edit_history (
+  edit_id INT AUTO_INCREMENT PRIMARY KEY,
+  booking_id INT NOT NULL,
+  passenger_id INT NOT NULL,
+  previous_destination VARCHAR(150) NOT NULL,
+  new_destination VARCHAR(150) NOT NULL,
+  previous_distance_km DECIMAL(6, 2) NOT NULL,
+  new_distance_km DECIMAL(6, 2) NOT NULL,
+  previous_fare DECIMAL(8, 2) NOT NULL,
+  new_fare DECIMAL(8, 2) NOT NULL,
+  fare_difference DECIMAL(8, 2) NOT NULL,
+  edited_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_edit_booking FOREIGN KEY (booking_id) REFERENCES bookings(booking_id) ON DELETE CASCADE,
+  CONSTRAINT fk_edit_passenger FOREIGN KEY (passenger_id) REFERENCES users(user_id) ON DELETE CASCADE,
+  INDEX idx_edit_booking (booking_id)
+) ENGINE=InnoDB;
+
+-- ------------------------------------------------------------------------------
+-- 7C. BOOKING_ATTEMPTS TABLE (Records failed / overbooking attempts after ROLLBACK)
+-- ------------------------------------------------------------------------------
+DROP TABLE IF EXISTS booking_attempts;
+CREATE TABLE booking_attempts (
+  attempt_id INT AUTO_INCREMENT PRIMARY KEY,
+  ride_id INT NOT NULL,
+  passenger_id INT NOT NULL,
+  seats_requested INT NOT NULL,
+  attempted_fare DECIMAL(8, 2) NOT NULL DEFAULT 0.00,
+  attempt_status ENUM('failed', 'overbooking') NOT NULL,
+  failure_code VARCHAR(64) NOT NULL,
+  failure_reason VARCHAR(255) NOT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_attempt_ride (ride_id),
+  INDEX idx_attempt_passenger (passenger_id)
+) ENGINE=InnoDB;
+
+-- ------------------------------------------------------------------------------
+-- 8. TRANSACTIONS & WALLET_LEDGER TABLES
+-- Double-entry financial ledger: CarpoolX Wallet for rides; external methods for top-ups
 -- ------------------------------------------------------------------------------
 DROP TABLE IF EXISTS transactions;
 CREATE TABLE transactions (
   transaction_id VARCHAR(64) PRIMARY KEY,
-  booking_id INT NOT NULL,
+  booking_id INT NULL,
   passenger_id INT NOT NULL,
-  driver_id INT NOT NULL,
+  driver_id INT NULL,
   amount DECIMAL(8, 2) NOT NULL CHECK (amount >= 0),
-  payment_method ENUM('upi', 'card', 'wallet', 'cash', 'simulated_instant') NOT NULL DEFAULT 'upi',
-  payment_status ENUM('success', 'pending', 'refunded', 'failed') NOT NULL DEFAULT 'success',
-  gateway_reference VARCHAR(100) NOT NULL,
-  transaction_type ENUM('fare_payment', 'cancellation_refund', 'driver_payout') NOT NULL DEFAULT 'fare_payment',
+  payment_method ENUM('wallet', 'upi', 'card', 'netbanking', 'external_topup') NOT NULL DEFAULT 'wallet',
+  topup_source ENUM('upi', 'card', 'netbanking') NULL,
+  payment_status ENUM('success', 'refunded', 'failed') NOT NULL DEFAULT 'success',
+  gateway_reference VARCHAR(100) NOT NULL UNIQUE,
+  transaction_type ENUM('fare_payment', 'fare_adjustment', 'cancellation_refund', 'driver_payout', 'wallet_topup') NOT NULL DEFAULT 'fare_payment',
+  parent_transaction_id VARCHAR(64) NULL,
+  failure_reason VARCHAR(255) NULL,
+  entry_type ENUM('debit', 'credit') NULL,
+  passenger_balance_before DECIMAL(10, 2) NULL,
+  passenger_balance_after DECIMAL(10, 2) NULL,
+  driver_balance_before DECIMAL(10, 2) NULL,
+  driver_balance_after DECIMAL(10, 2) NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-  CONSTRAINT fk_tx_booking FOREIGN KEY (booking_id) REFERENCES bookings(booking_id) ON DELETE CASCADE,
-  CONSTRAINT fk_tx_passenger FOREIGN KEY (passenger_id) REFERENCES passengers(passenger_id) ON DELETE CASCADE,
-  CONSTRAINT fk_tx_driver FOREIGN KEY (driver_id) REFERENCES drivers(driver_id) ON DELETE CASCADE,
+  CONSTRAINT fk_tx_booking FOREIGN KEY (booking_id) REFERENCES bookings(booking_id) ON DELETE SET NULL,
+  CONSTRAINT fk_tx_passenger FOREIGN KEY (passenger_id) REFERENCES users(user_id) ON DELETE CASCADE,
+  CONSTRAINT fk_tx_driver FOREIGN KEY (driver_id) REFERENCES users(user_id) ON DELETE SET NULL,
   INDEX idx_tx_booking (booking_id),
+  INDEX idx_tx_passenger (passenger_id),
   INDEX idx_tx_status (payment_status)
 ) ENGINE=InnoDB;
 
+DROP TABLE IF EXISTS wallet_ledger;
+CREATE TABLE wallet_ledger (
+  ledger_id INT AUTO_INCREMENT PRIMARY KEY,
+  user_id INT NOT NULL,
+  booking_id INT NULL,
+  transaction_id VARCHAR(64) NOT NULL,
+  entry_type ENUM('DEBIT', 'CREDIT') NOT NULL,
+  amount DECIMAL(10, 2) NOT NULL CHECK (amount >= 0),
+  balance_before DECIMAL(10, 2) NOT NULL,
+  balance_after DECIMAL(10, 2) NOT NULL,
+  description VARCHAR(255) NOT NULL,
+  status ENUM('PENDING', 'SUCCESS', 'FAILED') NOT NULL DEFAULT 'SUCCESS',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_ledger_user FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE,
+  CONSTRAINT fk_ledger_booking FOREIGN KEY (booking_id) REFERENCES bookings(booking_id) ON DELETE SET NULL,
+  INDEX idx_ledger_user (user_id, created_at),
+  INDEX idx_ledger_booking (booking_id)
+) ENGINE=InnoDB;
+
 -- ------------------------------------------------------------------------------
--- 9. CARPOOL_GROUPS & CARPOOL_MEMBERS (Managed by Coordinators)
+-- 9. CARPOOL_GROUPS & CARPOOL_MEMBERS
 -- ------------------------------------------------------------------------------
 DROP TABLE IF EXISTS carpool_groups;
 CREATE TABLE carpool_groups (
@@ -219,7 +294,6 @@ CREATE TABLE carpool_members (
 
 -- ------------------------------------------------------------------------------
 -- 10. NOTIFICATIONS TABLE
--- Real-time notification log for users
 -- ------------------------------------------------------------------------------
 DROP TABLE IF EXISTS notifications;
 CREATE TABLE notifications (
@@ -227,7 +301,7 @@ CREATE TABLE notifications (
   user_id INT NOT NULL,
   title VARCHAR(150) NOT NULL,
   message TEXT NOT NULL,
-  type ENUM('booking_confirmed', 'booking_cancelled', 'seat_request', 'ride_update', 'payment_success', 'system_alert') NOT NULL,
+  type ENUM('booking_confirmed', 'booking_cancelled', 'seat_request', 'ride_update', 'payment_success', 'issue_update', 'system_alert') NOT NULL,
   is_read BOOLEAN NOT NULL DEFAULT FALSE,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT fk_notification_user FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE,
@@ -235,30 +309,79 @@ CREATE TABLE notifications (
 ) ENGINE=InnoDB;
 
 -- ------------------------------------------------------------------------------
--- 11. ISSUE_REPORTS TABLE
--- Operational complaints and coordination tickets managed by Carpool Coordinators
+-- 11. ISSUE_REPORTS, ISSUE_MESSAGES & ISSUE_RESOLUTION_HISTORY TABLES
+-- Real-time Issue Resolution & Support Center managed by Coordinators & Escalated to Admin
 -- ------------------------------------------------------------------------------
 DROP TABLE IF EXISTS issue_reports;
 CREATE TABLE issue_reports (
   issue_id INT AUTO_INCREMENT PRIMARY KEY,
   reporter_id INT NOT NULL,
+  reported_by_role ENUM('passenger', 'driver') NOT NULL DEFAULT 'passenger',
   ride_id INT NULL,
   booking_id INT NULL,
-  category ENUM('driver_delay', 'passenger_no_show', 'route_deviation', 'overbooking_conflict', 'vehicle_condition', 'billing_issue') NOT NULL,
+  category ENUM(
+    'driver_delay',
+    'passenger_no_show',
+    'driver_unresponsive',
+    'wrong_pickup',
+    'incorrect_destination',
+    'route_deviation',
+    'payment_issue',
+    'refund_not_received',
+    'cancellation_dispute',
+    'safety_concern',
+    'booking_conflict',
+    'overbooking_conflict',
+    'vehicle_condition',
+    'billing_issue',
+    'technical_error',
+    'misconduct'
+  ) NOT NULL,
   severity ENUM('low', 'medium', 'high', 'critical') NOT NULL DEFAULT 'medium',
-  status ENUM('open', 'investigating', 'resolved', 'closed') NOT NULL DEFAULT 'open',
+  status ENUM('open', 'investigating', 'resolved', 'closed', 'escalated') NOT NULL DEFAULT 'open',
   description TEXT NOT NULL,
   assigned_coordinator_id INT NULL,
   resolution_notes TEXT NULL,
+  escalated_to_admin BOOLEAN NOT NULL DEFAULT FALSE,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   resolved_at DATETIME NULL,
   CONSTRAINT fk_issue_reporter FOREIGN KEY (reporter_id) REFERENCES users(user_id) ON DELETE CASCADE,
-  CONSTRAINT fk_issue_coordinator FOREIGN KEY (assigned_coordinator_id) REFERENCES users(user_id) ON DELETE SET NULL
+  CONSTRAINT fk_issue_coordinator FOREIGN KEY (assigned_coordinator_id) REFERENCES users(user_id) ON DELETE SET NULL,
+  INDEX idx_issue_status (status),
+  INDEX idx_issue_priority (severity)
+) ENGINE=InnoDB;
+
+DROP TABLE IF EXISTS issue_messages;
+CREATE TABLE issue_messages (
+  message_id INT AUTO_INCREMENT PRIMARY KEY,
+  issue_id INT NOT NULL,
+  sender_id INT NOT NULL,
+  sender_name VARCHAR(120) NOT NULL,
+  sender_role ENUM('passenger', 'driver', 'coordinator', 'admin') NOT NULL,
+  message TEXT NOT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_issue_msg_issue FOREIGN KEY (issue_id) REFERENCES issue_reports(issue_id) ON DELETE CASCADE,
+  CONSTRAINT fk_issue_msg_sender FOREIGN KEY (sender_id) REFERENCES users(user_id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+DROP TABLE IF EXISTS issue_resolution_history;
+CREATE TABLE issue_resolution_history (
+  history_id INT AUTO_INCREMENT PRIMARY KEY,
+  issue_id INT NOT NULL,
+  actor_id INT NOT NULL,
+  actor_name VARCHAR(120) NOT NULL,
+  actor_role VARCHAR(30) NOT NULL,
+  action VARCHAR(80) NOT NULL,
+  previous_status VARCHAR(30) NULL,
+  new_status VARCHAR(30) NOT NULL,
+  notes TEXT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_issue_hist_issue FOREIGN KEY (issue_id) REFERENCES issue_reports(issue_id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
 -- ------------------------------------------------------------------------------
 -- 12. AUDIT_LOGS TABLE
--- Security and compliance audit trail
 -- ------------------------------------------------------------------------------
 DROP TABLE IF EXISTS audit_logs;
 CREATE TABLE audit_logs (
