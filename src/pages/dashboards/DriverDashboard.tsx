@@ -8,7 +8,6 @@ import {
   Mail,
   Phone,
   FileBadge2,
-  Repeat,
   Wallet,
   ShieldAlert,
 } from 'lucide-react';
@@ -38,9 +37,8 @@ const getBookingStatusBadge = (status: Booking['status']) => {
 export const DriverDashboard: React.FC = () => {
   const {
     user,
-    isStandardCommuter,
+    isDriver,
     hasDriverProfile,
-    setActiveMode,
     driverProfile,
     vehicle,
     refreshMe,
@@ -67,7 +65,7 @@ export const DriverDashboard: React.FC = () => {
   const [isSavingVehicle, setIsSavingVehicle] = useState(false);
 
   const loadData = async () => {
-    if (!user || !isStandardCommuter) return;
+    if (!user || !isDriver) return;
     try {
       const [ridesRes, reqRes, earnRes] = await Promise.all([
         api.getDriverRides(),
@@ -84,30 +82,30 @@ export const DriverDashboard: React.FC = () => {
 
   useEffect(() => {
     loadData();
-  }, [user?.user_id, isStandardCommuter, hasDriverProfile]);
+  }, [user?.user_id, isDriver, hasDriverProfile]);
 
-  if (!user || !isStandardCommuter) {
+  if (!user || !isDriver) {
     return (
       <div className="max-w-lg mx-auto my-12 p-8 rounded-3xl bg-[#0D1628] border border-slate-800 text-center space-y-4">
         <Car className="w-10 h-10 text-emerald-400 mx-auto" />
-        <h2 className="text-2xl font-extrabold text-white">Commuter Account Required</h2>
+        <h2 className="text-2xl font-extrabold text-white">Driver Account Required</h2>
         <p className="text-xs text-slate-400">
           {user
-            ? `You are signed in as ${user.full_name} (${user.role}). Sign in with a commuter account to offer carpool rides.`
-            : 'Sign in or create your commuter account to register a vehicle and offer carpool rides.'}
+            ? `You are signed in as ${user.full_name} (${user.role}). Sign in with a Driver account to publish rides and manage passenger requests.`
+            : 'Sign in with your Driver account or register as a Driver to add your vehicle and offer carpool rides.'}
         </p>
         <div className="flex items-center justify-center gap-3 pt-2">
           <button
-            onClick={() => openRegisterModal('user')}
+            onClick={() => openRegisterModal('driver')}
             className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-500 text-white font-bold text-xs cursor-pointer"
           >
-            Create Commuter Account
+            Create Driver Account
           </button>
           <button
-            onClick={() => openLoginModal('user', 'login')}
+            onClick={() => openLoginModal('driver', 'login')}
             className="px-5 py-2.5 rounded-xl bg-[#111D35] border border-slate-700 text-slate-200 font-semibold text-xs cursor-pointer"
           >
-            Sign In
+            Sign In as Driver
           </button>
         </div>
       </div>
@@ -144,22 +142,15 @@ export const DriverDashboard: React.FC = () => {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-800">
           <div>
             <span className="text-xs font-semibold text-emerald-400 uppercase tracking-wider">
-              Offer a Ride · Enable Driver Mode
+              Driver Console · Register Vehicle
             </span>
             <h2 className="text-2xl font-extrabold text-white mt-0.5">
-              Add Your Vehicle on Account #{user.user_id}
+              Add Your Vehicle on Driver Account #{user.user_id}
             </h2>
             <p className="text-xs text-slate-400 mt-1">
-              Signed in as {user.full_name} ({user.email}). Register your license & vehicle once to offer rides while keeping your existing account.
+              Signed in as {user.full_name} ({user.email}). Register your license &amp; vehicle once to start publishing rides.
             </p>
           </div>
-          <button
-            onClick={() => setActiveMode('passenger')}
-            className="px-4 py-2 rounded-xl bg-[#111D35] border border-slate-700 text-slate-200 font-semibold text-xs cursor-pointer flex items-center gap-2 self-start"
-          >
-            <Repeat className="w-3.5 h-3.5 text-cyan-400" />
-            <span>Switch to Find a Ride</span>
-          </button>
         </div>
 
         {actionError && (
@@ -351,26 +342,18 @@ export const DriverDashboard: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-slate-800">
         <div>
           <span className="text-xs font-semibold text-emerald-400 uppercase tracking-wider">
-            Offer a Ride · Driver Activity Console
+            Driver Operations Console
           </span>
           <h2 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight mt-0.5">
             Welcome, {user.full_name}
           </h2>
           <p className="text-xs text-slate-400 mt-1">
-            Unified User ID <span className="font-mono text-cyan-300">#{user.user_id}</span> · {vehicleLabel} · License:{' '}
+            Driver ID <span className="font-mono text-cyan-300">#{user.user_id}</span> · {vehicleLabel} · License:{' '}
             <span className="font-mono">{licenseNum}</span> · Rating: {user.rating.toFixed(2)} ★
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            onClick={() => setActiveMode('passenger')}
-            className="px-4 py-2.5 rounded-xl bg-[#111D35] hover:bg-[#162544] border border-slate-700 text-slate-200 font-semibold text-xs transition-colors cursor-pointer flex items-center gap-2"
-          >
-            <Repeat className="w-3.5 h-3.5 text-cyan-400" />
-            <span>Switch to Find a Ride (Passenger)</span>
-          </button>
-
           <button
             onClick={() => setIsPublishModalOpen(true)}
             className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-500 hover:from-blue-500 hover:to-cyan-400 text-white font-bold text-xs transition-all shadow-md shadow-cyan-500/20 cursor-pointer flex items-center gap-2"
@@ -631,7 +614,7 @@ export const DriverDashboard: React.FC = () => {
                   Acceptance Rate: {earnings?.acceptanceRate ?? 100}%
                 </span>
                 <span className="px-2.5 py-1 rounded bg-[#111D35] text-emerald-400 border border-slate-700">
-                  User ID #{user.user_id}
+                  Driver ID #{user.user_id}
                 </span>
               </div>
             </div>

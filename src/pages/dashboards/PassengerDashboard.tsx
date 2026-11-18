@@ -14,7 +14,6 @@ import {
   CheckCircle,
   AlertCircle,
   Plus,
-  Repeat,
   Pencil,
   Lock,
   Smartphone,
@@ -50,8 +49,7 @@ const getStatusBadgeStyle = (status: Booking['status']) => {
 export const PassengerDashboard: React.FC<PassengerDashboardProps> = ({ onFindRide }) => {
   const {
     user,
-    isStandardCommuter,
-    setActiveMode,
+    isPassenger,
     passengerProfile,
     refreshMe,
     openLoginModal,
@@ -96,7 +94,7 @@ export const PassengerDashboard: React.FC<PassengerDashboardProps> = ({ onFindRi
   const [isPayToppingUp, setIsPayToppingUp] = useState(false);
 
   const loadData = async () => {
-    if (!user || !isStandardCommuter) {
+    if (!user || !isPassenger) {
       setIsLoading(false);
       return;
     }
@@ -116,30 +114,30 @@ export const PassengerDashboard: React.FC<PassengerDashboardProps> = ({ onFindRi
 
   useEffect(() => {
     loadData();
-  }, [user?.user_id, isStandardCommuter]);
+  }, [user?.user_id, isPassenger]);
 
-  if (!user || !isStandardCommuter) {
+  if (!user || !isPassenger) {
     return (
       <div className="max-w-lg mx-auto my-12 p-8 rounded-3xl bg-[#0D1628] border border-slate-800 text-center space-y-4">
         <User className="w-10 h-10 text-cyan-400 mx-auto" />
-        <h2 className="text-2xl font-extrabold text-white">Commuter Account Required</h2>
+        <h2 className="text-2xl font-extrabold text-white">Passenger Account Required</h2>
         <p className="text-xs text-slate-400">
           {user
-            ? `You are signed in as ${user.full_name} (${user.role}). Sign in with a commuter account to find rides and manage bookings.`
-            : 'Create your own CarpoolX commuter account or sign in to book rides, manage requests, and pay from your wallet.'}
+            ? `You are signed in as ${user.full_name} (${user.role}). Sign in with a Passenger account to find rides and manage bookings.`
+            : 'Create your Passenger account or sign in to book rides, manage requests, and pay from your wallet.'}
         </p>
         <div className="flex items-center justify-center gap-3 pt-2">
           <button
-            onClick={() => openRegisterModal('user')}
+            onClick={() => openRegisterModal('passenger')}
             className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-500 text-white font-bold text-xs cursor-pointer"
           >
-            Create Commuter Account
+            Create Passenger Account
           </button>
           <button
-            onClick={() => openLoginModal('user', 'login')}
+            onClick={() => openLoginModal('passenger', 'login')}
             className="px-5 py-2.5 rounded-xl bg-[#111D35] border border-slate-700 text-slate-200 font-semibold text-xs cursor-pointer"
           >
-            Sign In
+            Sign In as Passenger
           </button>
         </div>
       </div>
@@ -287,26 +285,18 @@ export const PassengerDashboard: React.FC<PassengerDashboardProps> = ({ onFindRi
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-slate-800">
         <div>
           <span className="text-xs font-semibold text-cyan-400 uppercase tracking-wider">
-            Find a Ride · Passenger Activity Console
+            Passenger Operations Console
           </span>
           <h2 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight mt-0.5">
             Welcome, {user.full_name}
           </h2>
           <p className="text-xs text-slate-400 mt-1">
             {passengerProfile?.corporate_domain ? `${passengerProfile.corporate_domain} · ` : ''}
-            Unified User ID <span className="font-mono text-cyan-300">#{user.user_id}</span> · Rating: {user.rating.toFixed(1)} ★
+            Passenger ID <span className="font-mono text-cyan-300">#{user.user_id}</span> · Rating: {user.rating.toFixed(1)} ★
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            onClick={() => setActiveMode('driver')}
-            className="px-4 py-2.5 rounded-xl bg-[#111D35] hover:bg-[#162544] border border-slate-700 text-slate-200 font-semibold text-xs transition-colors cursor-pointer flex items-center gap-2"
-          >
-            <Repeat className="w-3.5 h-3.5 text-emerald-400" />
-            <span>Switch to Offer a Ride (Driver)</span>
-          </button>
-
           <button
             onClick={onFindRide}
             className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-500 hover:from-blue-500 hover:to-cyan-400 text-white font-bold text-xs transition-all shadow-md shadow-cyan-500/20 cursor-pointer flex items-center gap-2"
@@ -339,7 +329,7 @@ export const PassengerDashboard: React.FC<PassengerDashboardProps> = ({ onFindRi
               {user.full_name.charAt(0).toUpperCase()}
             </div>
             <div className="min-w-0">
-              <span className="text-[10px] text-slate-500 uppercase font-semibold block">Commuter</span>
+              <span className="text-[10px] text-slate-500 uppercase font-semibold block">Passenger</span>
               <p className="font-bold text-white truncate">{user.full_name}</p>
             </div>
           </div>

@@ -115,7 +115,11 @@ export const api = {
     const res = await fetch(`${BASE_URL}/rides?${query.toString()}`, {
       headers: getAuthHeaders(),
     });
-    return res.json();
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(json.error || 'Failed to load active Bengaluru rides');
+    }
+    return json;
   },
 
   getRideById: async (id: number): Promise<Ride> => {
@@ -251,7 +255,7 @@ export const api = {
     return res.json();
   },
 
-  // Driver capability on unified user account
+  // Driver vehicle & license profile management
   saveDriverProfile: async (data: {
     licenseNumber: string;
     vehicleModel: string;

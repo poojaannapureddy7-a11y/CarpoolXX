@@ -1,7 +1,8 @@
-import { Router, Request, Response, NextFunction } from 'express';
+import { Router } from 'express';
+import type { Request, Response, NextFunction } from 'express';
 import { db } from '../db.ts';
 import { getRequestUser } from '../auth-utils.ts';
-import { IssueStatus } from '../../types';
+import type { IssueStatus } from '../../types/index.ts';
 
 export const coordinatorRouter = Router();
 

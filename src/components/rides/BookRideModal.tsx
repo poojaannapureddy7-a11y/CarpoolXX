@@ -31,7 +31,7 @@ export const BookRideModal: React.FC<BookRideModalProps> = ({
   onClose,
   onSuccess,
 }) => {
-  const { user, isStandardCommuter, refreshMe, openLoginModal, openRegisterModal } = useAuth();
+  const { user, isPassenger, refreshMe, openLoginModal, openRegisterModal } = useAuth();
   const [seatsRequested, setSeatsRequested] = useState<number>(1);
   const [pickupPoint, setPickupPoint] = useState<string>(preferredPickup || ride.origin_name);
   const [dropoffPoint, setDropoffPoint] = useState<string>(preferredDropoff || ride.destination_name);
@@ -91,8 +91,8 @@ export const BookRideModal: React.FC<BookRideModalProps> = ({
     e.preventDefault();
     if (isSubmitting) return;
 
-    if (!user || !isStandardCommuter) {
-      setError('Please sign in or create a commuter account before booking a ride.');
+    if (!user || !isPassenger) {
+      setError('Please sign in or create a Passenger account before booking a ride.');
       return;
     }
     if (isOwnRide) {
@@ -193,17 +193,17 @@ export const BookRideModal: React.FC<BookRideModalProps> = ({
               Done & View My Bookings
             </button>
           </div>
-        ) : !user || !isStandardCommuter ? (
+        ) : !user || !isPassenger ? (
           <div className="text-center py-4 space-y-4">
             <div className="w-12 h-12 rounded-xl bg-cyan-500/15 border border-cyan-500/30 text-cyan-400 flex items-center justify-center mx-auto">
               <User className="w-6 h-6" />
             </div>
             <div>
-              <h3 className="text-lg font-bold text-white">Commuter Account Required</h3>
+              <h3 className="text-lg font-bold text-white">Passenger Account Required</h3>
               <p className="text-xs text-slate-400 mt-1 leading-relaxed">
                 {user
-                  ? `You are signed in as ${user.full_name} (${user.role}). Coordinator and Admin accounts cannot book rides. Please sign into a commuter account.`
-                  : `To book ${seatsRequested} seat(s) with ${ride.driver_name} on Ride #${ride.ride_id}, please sign in or create your commuter account.`}
+                  ? `You are signed in as ${user.full_name} (${user.role}). Only dedicated Passenger accounts can book seats. Please sign in with a Passenger account or create a Passenger account.`
+                  : `To book ${seatsRequested} seat(s) with ${ride.driver_name} on Ride #${ride.ride_id}, please sign in with an existing Passenger account or create one.`}
               </p>
             </div>
             <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
@@ -211,21 +211,21 @@ export const BookRideModal: React.FC<BookRideModalProps> = ({
                 type="button"
                 onClick={() => {
                   onClose();
-                  openRegisterModal('user');
+                  openRegisterModal('passenger');
                 }}
                 className="flex-1 py-2.5 px-4 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-500 hover:from-blue-500 hover:to-cyan-400 text-white font-bold text-xs cursor-pointer"
               >
-                Create Commuter Account
+                Create Passenger Account
               </button>
               <button
                 type="button"
                 onClick={() => {
                   onClose();
-                  openLoginModal('user', 'login');
+                  openLoginModal('passenger', 'login');
                 }}
                 className="flex-1 py-2.5 px-4 rounded-xl bg-[#111D35] hover:bg-[#162544] border border-slate-700 text-slate-200 font-semibold text-xs cursor-pointer"
               >
-                Sign In
+                Sign In as Passenger
               </button>
             </div>
           </div>

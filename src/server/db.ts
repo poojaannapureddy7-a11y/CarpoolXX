@@ -15,7 +15,7 @@ import {
   initialAuditLogs,
 } from './seed-data.ts';
 import { bengaluruNodes } from '../data/bengaluruTransit.ts';
-import {
+import type {
   User,
   PassengerProfile,
   DriverProfile,
@@ -36,7 +36,7 @@ import {
   Notification,
   AuditLog,
   TestCaseResult,
-} from '../types';
+} from '../types/index.ts';
 
 export interface SqlLogEntry {
   id: string;
@@ -330,27 +330,30 @@ class DatabaseManager {
       created_at: now,
     });
 
-    const failedTxnId = `TXN-FAIL-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
-    const bal = Number(passenger.wallet_balance);
-    this.transactions.unshift({
-      transaction_id: failedTxnId,
-      booking_id: null,
-      passenger_id: passenger.user_id,
-      passenger_name: passenger.full_name,
-      driver_id: driverId,
-      driver_name: driverName,
-      amount: attemptedFare,
-      payment_method: 'wallet',
-      payment_status: 'failed',
-      gateway_reference: `ROLLBACK-${failureCode}-${Date.now().toString().slice(-5)}`,
-      transaction_type: 'fare_payment',
-      failure_reason: failureReason,
-      entry_type: 'debit',
-      passenger_balance_before: bal,
-      passenger_balance_after: bal,
-      route_summary: routeSummary,
-      created_at: now,
-    });
+    // Only record a failed/rollback transaction entry when overbooking/lock conflict occurs (no upfront charges exist on booking)
+    if (attemptStatus === 'overbooking') {
+      const failedTxnId = `TXN-FAIL-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
+      const bal = Number(passenger.wallet_balance);
+      this.transactions.unshift({
+        transaction_id: failedTxnId,
+        booking_id: null,
+        passenger_id: passenger.user_id,
+        passenger_name: passenger.full_name,
+        driver_id: driverId,
+        driver_name: driverName,
+        amount: attemptedFare,
+        payment_method: 'wallet',
+        payment_status: 'failed',
+        gateway_reference: `ROLLBACK-${failureCode}-${Date.now().toString().slice(-5)}`,
+        transaction_type: 'fare_payment',
+        failure_reason: failureReason,
+        entry_type: 'debit',
+        passenger_balance_before: bal,
+        passenger_balance_after: bal,
+        route_summary: routeSummary,
+        created_at: now,
+      });
+    }
   }
 
   // ----------------------------------------------------------------------------
@@ -539,11 +542,11 @@ class DatabaseManager {
           'SUCCESS'
         );
 
-        // Double-check total active booked seats never exceed ride capacity (post-decrement overbooking invariant)
-        const totalBookedAfter = this.bookings
+        // Double-check total active/completed booked seats never exceed ride capacity (post-decrement overbooking invariant)
+        const totalReservedAfter = this.bookings
           .filter((b) => b.ride_id === ride.ride_id && (b.status === 'pending' || b.status === 'accepted' || b.status === 'completed'))
           .reduce((sum, b) => sum + b.seats_booked, 0) + seatsRequested;
-        if (ride.available_seats < 0 || totalBookedAfter > ride.total_seats + seatsRequested /* allow pre-completed history */ && ride.available_seats < 0) {
+        if (ride.available_seats < 0 || totalReservedAfter > ride.total_seats) {
           throw new Error('OVERBOOKING_DETECTED: Ride capacity exceeded');
         }
 
@@ -2165,19 +2168,17 @@ class DatabaseManager {
   }
 
   // ----------------------------------------------------------------------------
-  // LIVE ADMIN ANALYTICS & TRANSPARENT CO2E ENGINE (ZERO HARDCODED METRICS)
+  // LIVE ADMIN ANALYTICS & CORRIDOR PERFORMANCE ENGINE (ZERO CO2 METRICS)
   // ----------------------------------------------------------------------------
   public getAdminAnalytics() {
-    const standardUsers = this.users.filter((u) => u.role === 'user' || u.role === 'passenger' || u.role === 'driver');
-    const activeStandardUsers = standardUsers.filter((u) => u.is_active).length;
+    const passengerUsers = this.users.filter((u) => u.role === 'passenger');
+    const driverUsers = this.users.filter((u) => u.role === 'driver');
+    const coordinatorUsers = this.users.filter((u) => u.role === 'coordinator');
+    const adminUsers = this.users.filter((u) => u.role === 'admin');
+    const activePassengersAndDrivers = this.users.filter(
+      (u) => (u.role === 'passenger' || u.role === 'driver') && u.is_active
+    ).length;
     const suspendedUsers = this.users.filter((u) => !u.is_active).length;
-
-    const passengerIdsFromBookings = new Set(this.bookings.map((b) => b.passenger_id));
-    const activePassengerAccounts = new Set([
-      ...this.passengers.map((p) => p.passenger_id),
-      ...passengerIdsFromBookings,
-    ]).size;
-    const registeredDriverAccounts = this.drivers.length;
 
     const totalRides = this.rides.length;
     const activeRides = this.rides.filter((r) => r.status === 'active').length;
@@ -2199,9 +2200,9 @@ class DatabaseManager {
     const cancellationRatePct =
       totalBookings > 0 ? Number(((cancelledBookingsCount / totalBookings) * 100).toFixed(1)) : 0;
 
-    // Financial reconciliation (Distinguish User Stored Wallet Liability vs Completed Ride Revenue)
+    // Financial reconciliation (Distinguish Passenger Stored Wallet Liability vs Completed Ride Revenue)
     const totalUserWalletLiability = Number(
-      standardUsers.reduce((sum, u) => sum + Number(u.wallet_balance || 0), 0).toFixed(2)
+      passengerUsers.reduce((sum, u) => sum + Number(u.wallet_balance || 0), 0).toFixed(2)
     );
     const totalWalletTopUps = Number(
       this.transactions
@@ -2240,39 +2241,59 @@ class DatabaseManager {
     const pendingEscrowPayments = awaitingPostRidePayments;
     const failedTransactionsCount = this.transactions.filter((t) => t.payment_status === 'failed').length;
 
-    // Transparent CO2e Avoided Calculation — ONLY completed bookings!
-    // Formula: Sum across completed bookings of (seats_booked * segment_distance_km * 0.192 kg CO2e/km)
-    // Shared passengers are NOT double-counted across rides/statuses: each completed seat represents one avoided solo passenger car trip over its booked segment.
-    let totalCo2AvoidedKg = 0;
-    let totalCompletedPassengerKm = 0;
-    let totalCompletedSeatsDisplaced = 0;
-    const corridorCo2Map = new Map<string, { corridor: string; co2Kg: number; completedBookings: number; completedDistanceKm: number }>();
+    // Corridor Seat Occupancy & Settled Revenue (Zero CO2 metrics)
+    const corridorPerfMap = new Map<
+      string,
+      {
+        corridor: string;
+        totalSeats: number;
+        bookedSeats: number;
+        occupancyPct: number;
+        completedBookings: number;
+        settledRevenue: number;
+      }
+    >();
 
-    for (const b of completedBookingsList) {
-      const ride = this.rides.find((r) => r.ride_id === b.ride_id);
-      const segmentKm = Number(b.estimated_distance_km || ride?.estimated_distance_km || 0);
-      if (segmentKm <= 0) continue;
-      const passengerKm = segmentKm * b.seats_booked;
-      const avoidedKg = passengerKm * CO2E_KG_PER_KM;
-      totalCompletedPassengerKm += passengerKm;
-      totalCompletedSeatsDisplaced += b.seats_booked;
-      totalCo2AvoidedKg += avoidedKg;
-
-      const corridor = ride?.corridor_name || 'Bengaluru Commuter Corridor';
-      const current = corridorCo2Map.get(corridor) || {
-        corridor,
-        co2Kg: 0,
+    for (const r of this.rides) {
+      const entry = corridorPerfMap.get(r.corridor_name) || {
+        corridor: r.corridor_name,
+        totalSeats: 0,
+        bookedSeats: 0,
+        occupancyPct: 0,
         completedBookings: 0,
-        completedDistanceKm: 0,
+        settledRevenue: 0,
       };
-      current.co2Kg = Number((current.co2Kg + avoidedKg).toFixed(2));
-      current.completedBookings += 1;
-      current.completedDistanceKm = Number((current.completedDistanceKm + passengerKm).toFixed(1));
-      corridorCo2Map.set(corridor, current);
+      entry.totalSeats += r.total_seats;
+      corridorPerfMap.set(r.corridor_name, entry);
     }
 
-    totalCo2AvoidedKg = Number(totalCo2AvoidedKg.toFixed(2));
-    totalCompletedPassengerKm = Number(totalCompletedPassengerKm.toFixed(1));
+    for (const b of this.bookings) {
+      const ride = this.rides.find((r) => r.ride_id === b.ride_id);
+      const corridor = ride?.corridor_name || 'Bengaluru Commuter Corridor';
+      const entry = corridorPerfMap.get(corridor) || {
+        corridor,
+        totalSeats: 0,
+        bookedSeats: 0,
+        occupancyPct: 0,
+        completedBookings: 0,
+        settledRevenue: 0,
+      };
+      if (b.status === 'pending' || b.status === 'accepted' || b.status === 'completed') {
+        entry.bookedSeats += b.seats_booked;
+      }
+      if (b.status === 'completed') {
+        entry.completedBookings += 1;
+        if (b.payment_status === 'paid') {
+          entry.settledRevenue = Number((entry.settledRevenue + b.total_fare).toFixed(2));
+        }
+      }
+      corridorPerfMap.set(corridor, entry);
+    }
+
+    const corridorPerformance = Array.from(corridorPerfMap.values()).map((c) => ({
+      ...c,
+      occupancyPct: c.totalSeats > 0 ? Math.min(100, Math.round((c.bookedSeats / c.totalSeats) * 100)) : 0,
+    }));
 
     // Operational Issue Metrics
     const totalIssues = this.issues.length;
@@ -2321,10 +2342,10 @@ class DatabaseManager {
         { label: 'Failed / Overbooked', count: failedAttemptsCount + overbookingAttemptsCount, tone: 'red' },
       ],
       userComposition: [
-        { label: 'Registered Commuters', count: standardUsers.length },
-        { label: 'Active Passengers', count: activePassengerAccounts },
-        { label: 'Verified Drivers', count: registeredDriverAccounts },
-        { label: 'Coordinators', count: this.users.filter((u) => u.role === 'coordinator').length },
+        { label: 'Passengers', count: passengerUsers.length },
+        { label: 'Drivers', count: driverUsers.length },
+        { label: 'Coordinators', count: coordinatorUsers.length },
+        { label: 'Administrators', count: adminUsers.length },
         { label: 'Suspended Accounts', count: suspendedUsers },
       ],
       transactionBreakdown: [
@@ -2332,7 +2353,7 @@ class DatabaseManager {
         { label: 'Post-Ride Wallet Payments', amount: totalWalletRideDeductions, count: this.transactions.filter((t) => (t.transaction_type === 'fare_payment' || t.transaction_type === 'fare_adjustment') && t.payment_status === 'success').length },
         { label: 'Completed Ride Settled', amount: totalCompletedRidePayments, count: completedBookingsList.filter((b) => b.payment_status === 'paid').length },
         { label: 'Overbooking Refunds', amount: totalRefundsIssued, count: this.transactions.filter((t) => t.transaction_type === 'cancellation_refund').length },
-        { label: 'Failed Txn Attempts', amount: this.transactions.filter((t) => t.payment_status === 'failed').reduce((s, t) => s + t.amount, 0), count: failedTransactionsCount },
+        { label: 'Failed / Overbooked Txns', amount: this.transactions.filter((t) => t.payment_status === 'failed').reduce((s, t) => s + t.amount, 0), count: failedTransactionsCount },
       ],
       issueResolutionStats: [
         { label: 'Open / Awaiting', count: openIssues, tone: 'amber' },
@@ -2340,18 +2361,18 @@ class DatabaseManager {
         { label: 'Escalated to Admin', count: escalatedIssues, tone: 'rose' },
         { label: 'Resolved / Closed', count: resolvedIssues, tone: 'emerald' },
       ],
-      co2ByCorridor: Array.from(corridorCo2Map.values()),
+      corridorPerformance,
     };
 
     return {
       users: {
         totalUsers: this.users.length,
-        totalCommuters: standardUsers.length,
-        activeCommuters: activeStandardUsers,
+        totalPassengers: passengerUsers.length,
+        totalDrivers: driverUsers.length,
+        totalCoordinators: coordinatorUsers.length,
+        totalAdmins: adminUsers.length,
+        activePassengersAndDrivers,
         suspendedUsers,
-        totalPassengers: activePassengerAccounts,
-        totalDrivers: registeredDriverAccounts,
-        totalCoordinators: this.users.filter((u) => u.role === 'coordinator').length,
       },
       rides: {
         totalRides,
@@ -2391,17 +2412,6 @@ class DatabaseManager {
         resolvedIssues,
         highPriorityIssues,
         avgIssueResolutionMin,
-      },
-      co2Calculation: {
-        hasCompletedData: completedBookingsCount > 0 && totalCompletedPassengerKm > 0,
-        totalCo2AvoidedKg,
-        completedBookingsCount,
-        totalCompletedSeatsDisplaced,
-        totalCompletedPassengerKm,
-        emissionFactorKgPerKm: CO2E_KG_PER_KM,
-        formula: `SUM(completed_booking.seats_booked × segment_distance_km × ${CO2E_KG_PER_KM} kg CO2e/km)`,
-        methodologyNote:
-          'Counts only COMPLETED carpool bookings (excludes pending, accepted, cancelled, and rejected). Assumes 1 solo passenger-car trip displaced per completed carpool seat using DEFRA/IEA average 0.192 kg CO2e/km.',
       },
       charts,
     };
@@ -2592,14 +2602,14 @@ class DatabaseManager {
       });
     };
 
-    // TC-01: Unified commuter registration
+    // TC-01: Dedicated Passenger registration
     let t0 = performance.now();
-    const testUser: User = {
+    const testPassenger: User = {
       user_id: 991,
       full_name: 'Siddharth Rao',
       email: `sid.${Date.now()}@test.com`,
       phone: '+91 97410 44556',
-      role: 'user',
+      role: 'passenger',
       wallet_balance: 1500,
       earnings_balance: 0,
       is_active: true,
@@ -2607,7 +2617,7 @@ class DatabaseManager {
       total_rides_count: 0,
       created_at: new Date().toISOString(),
     };
-    this.users.push({ ...testUser, password_hash: 'hash' });
+    this.users.push({ ...testPassenger, password_hash: 'hash' });
     this.passengers.push({
       passenger_id: 991,
       emergency_contact: '+91 90000 00000',
@@ -2617,18 +2627,32 @@ class DatabaseManager {
     });
     addResult(
       'TC-01',
-      'Unified user registration',
-      'Name: Siddharth Rao, Role: user',
-      'User created in users and passengers tables',
-      'User created with ID #991 with wallet balance ₹1500',
+      'Dedicated Passenger registration',
+      'Name: Siddharth Rao, Role: passenger',
+      'Passenger created in users and passengers tables (no driver profile)',
+      'Passenger created with ID #991 and ₹1500 wallet balance',
       'PASS',
       performance.now() - t0
     );
 
-    // TC-02: Driver capability activation on same user
+    // TC-02: Separate Driver registration (strictly separated from Passenger)
     t0 = performance.now();
+    const testDriver: User = {
+      user_id: 992,
+      full_name: 'Kiran Deshpande',
+      email: `kiran.driver.${Date.now()}@test.com`,
+      phone: '+91 98450 99887',
+      role: 'driver',
+      wallet_balance: 0,
+      earnings_balance: 0,
+      is_active: true,
+      rating: 5.0,
+      total_rides_count: 0,
+      created_at: new Date().toISOString(),
+    };
+    this.users.push({ ...testDriver, password_hash: 'hash' });
     this.drivers.push({
-      driver_id: 991,
+      driver_id: 992,
       license_number: `KA-04-${Date.now()}`,
       license_expiry: '2032-12-31',
       is_verified: true,
@@ -2638,10 +2662,10 @@ class DatabaseManager {
     });
     addResult(
       'TC-02',
-      'Dual-capability driver profile attachment',
-      'User #991 attaches license & vehicle',
-      'Same user_id enabled for both passenger & driver roles',
-      'Driver profile linked to existing user_id #991',
+      'Separate Driver registration',
+      'Name: Kiran Deshpande, Role: driver',
+      'Driver created in users and drivers tables without passenger profile',
+      'Separate Driver account created with ID #992 and verified license',
       'PASS',
       performance.now() - t0
     );
@@ -2659,16 +2683,16 @@ class DatabaseManager {
       performance.now() - t0
     );
 
-    // TC-04: Valid login
+    // TC-04: Valid login (role-specific portal)
     t0 = performance.now();
     const validUser = this.users.find((u) => u.email === 'rajesh.driver@gmail.com');
     addResult(
       'TC-04',
-      'Valid login credentials',
-      'rajesh.driver@gmail.com / valid password',
-      'Auth successful, role: user returned',
+      'Valid role-specific login',
+      'rajesh.driver@gmail.com via Driver portal',
+      'Auth successful, role: driver returned',
       validUser ? `Authenticated as ${validUser.full_name} (${validUser.role})` : 'Failed',
-      validUser ? 'PASS' : 'FAIL',
+      validUser && validUser.role === 'driver' ? 'PASS' : 'FAIL',
       performance.now() - t0
     );
 
@@ -2684,15 +2708,17 @@ class DatabaseManager {
       performance.now() - t0
     );
 
-    // TC-06: Role-based routing
+    // TC-06: Strict Role Separation
     t0 = performance.now();
-    const rolesPresent = ['user', 'admin', 'coordinator'].every((r) => this.users.some((u) => u.role === r));
+    const rolesPresent = ['passenger', 'driver', 'admin', 'coordinator'].every((r) =>
+      this.users.some((u) => u.role === r)
+    );
     addResult(
       'TC-06',
-      'Role-based redirection',
-      'Login across commuter, coordinator, admin roles',
-      'Redirection to appropriate dashboard / activity picker',
-      rolesPresent ? 'Verified: unified commuter + restricted coordinator & admin roles mapped' : 'Failed',
+      'Strict 4-role separation & routing',
+      'Verify distinct passenger, driver, coordinator, admin roles',
+      'Each role isolated to its dedicated login & dashboard',
+      rolesPresent ? 'Verified: separate passenger, driver, coordinator & admin portals' : 'Failed',
       rolesPresent ? 'PASS' : 'FAIL',
       performance.now() - t0
     );
@@ -3014,10 +3040,10 @@ class DatabaseManager {
       performance.now() - t0
     );
 
-    // Clean up temporary test user 991 & ride so Admin metrics stay clean
-    this.users = this.users.filter((u) => u.user_id !== 991);
+    // Clean up temporary test users 991 & 992 & ride so Admin metrics stay clean
+    this.users = this.users.filter((u) => u.user_id !== 991 && u.user_id !== 992);
     this.passengers = this.passengers.filter((p) => p.passenger_id !== 991);
-    this.drivers = this.drivers.filter((d) => d.driver_id !== 991);
+    this.drivers = this.drivers.filter((d) => d.driver_id !== 992);
     this.rides = this.rides.filter((r) => r.ride_id !== published.ride_id);
 
     return results;

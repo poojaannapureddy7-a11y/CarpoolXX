@@ -9,7 +9,6 @@ import {
   AlertCircle,
   Database,
   RefreshCw,
-  Leaf,
   AlertTriangle,
   Eye,
   X,
@@ -151,14 +150,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigateHome =
   const bStats = stats?.bookings || {};
   const fStats = stats?.financials || {};
   const iStats = stats?.issues || {};
-  const co2 = stats?.co2Calculation || {};
   const charts = stats?.charts || {};
 
   const maxBookingOutcome = Math.max(1, ...(charts.bookingOutcomes || []).map((x: any) => Number(x.count || 0)));
   const maxUserComp = Math.max(1, ...(charts.userComposition || []).map((x: any) => Number(x.count || 0)));
   const maxTxnAmount = Math.max(1, ...(charts.transactionBreakdown || []).map((x: any) => Number(x.amount || 0)));
   const maxIssueStat = Math.max(1, ...(charts.issueResolutionStats || []).map((x: any) => Number(x.count || 0)));
-  const maxCorridorCo2 = Math.max(1, ...(charts.co2ByCorridor || []).map((x: any) => Number(x.co2Kg || 0)));
 
   const filteredTransactions = transactions.filter((t) => {
     if (txnFilter === 'all') return true;
@@ -256,7 +253,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigateHome =
                 <span className="text-[11px] font-semibold text-slate-400 block">Total Users</span>
                 <p className="text-2xl font-bold font-mono text-white mt-1 tabular-nums">{uStats.totalUsers ?? 0}</p>
                 <span className="text-[10px] text-slate-500 font-mono">
-                  {uStats.totalCommuters ?? 0} commuters · {uStats.suspendedUsers ?? 0} suspended
+                  {uStats.activePassengersAndDrivers ?? ((uStats.totalPassengers ?? 0) + (uStats.totalDrivers ?? 0))} active · {uStats.suspendedUsers ?? 0} suspended
                 </span>
               </div>
               <div className="p-4 rounded-2xl bg-[#0D1628] border border-slate-800">
@@ -264,7 +261,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigateHome =
                 <p className="text-2xl font-bold font-mono text-cyan-300 mt-1 tabular-nums">
                   {uStats.totalPassengers ?? 0} / {uStats.totalDrivers ?? 0}
                 </p>
-                <span className="text-[10px] text-slate-500 font-mono">Active passenger / verified drivers</span>
+                <span className="text-[10px] text-slate-500 font-mono">Dedicated passenger &amp; driver accounts</span>
               </div>
               <div className="p-4 rounded-2xl bg-[#0D1628] border border-slate-800">
                 <span className="text-[11px] font-semibold text-slate-400 block">Rides (Act / Comp / Can)</span>
@@ -358,41 +355,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigateHome =
             </div>
           </div>
 
-          {/* 3. Transparent CO2e Avoided Methodology Card */}
-          <div className="rounded-2xl bg-[#0D1628] border border-emerald-500/30 p-5 space-y-3">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <Leaf className="w-5 h-5 text-emerald-400 shrink-0" />
-                <div>
-                  <h3 className="text-sm font-bold text-white">
-                    Verified CO₂e Avoided (Completed Trips Only)
-                  </h3>
-                  <p className="text-[11px] text-slate-400 font-mono">{co2.formula}</p>
-                </div>
-              </div>
-              <div className="text-left sm:text-right">
-                {co2.hasCompletedData ? (
-                  <>
-                    <p className="text-2xl font-extrabold font-mono text-emerald-400 tabular-nums">
-                      {Number(co2.totalCo2AvoidedKg).toFixed(2)} kg CO₂e
-                    </p>
-                    <span className="text-[11px] font-mono text-slate-400">
-                      {co2.completedBookingsCount} completed booking(s) · {co2.totalCompletedSeatsDisplaced} seat(s) · {co2.totalCompletedPassengerKm} passenger-km
-                    </span>
-                  </>
-                ) : (
-                  <p className="text-sm font-mono font-bold text-amber-300">
-                    Insufficient completed ride data
-                  </p>
-                )}
-              </div>
-            </div>
-            <p className="text-xs text-slate-400 border-t border-slate-800 pt-2.5">
-              {co2.methodologyNote}
-            </p>
-          </div>
-
-          {/* 4. Six Real Database-Backed Charts */}
+          {/* 3. Six Real Database-Backed Charts */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {/* Chart 1: Ride Activity by Corridor */}
             <div className="rounded-2xl bg-[#0D1628] border border-slate-800 p-5 space-y-4">
@@ -464,8 +427,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigateHome =
             {/* Chart 3: User & Role Composition */}
             <div className="rounded-2xl bg-[#0D1628] border border-slate-800 p-5 space-y-4">
               <div>
-                <h4 className="text-sm font-bold text-white">3. User & Dual-Role Composition</h4>
-                <p className="text-[11px] text-slate-400">Single commuter accounts acting as passengers and/or verified drivers</p>
+                <h4 className="text-sm font-bold text-white">3. User &amp; Role Composition</h4>
+                <p className="text-[11px] text-slate-400">Dedicated Passenger, Driver, Coordinator &amp; Admin accounts</p>
               </div>
               <div className="space-y-2.5">
                 {(charts.userComposition || []).map((item: any) => (
@@ -545,30 +508,30 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigateHome =
               </div>
             </div>
 
-            {/* Chart 6: CO2e Avoided by Corridor (Completed Only) */}
+            {/* Chart 6: Corridor Occupancy & Settled Revenue */}
             <div className="rounded-2xl bg-[#0D1628] border border-slate-800 p-5 space-y-4">
               <div>
-                <h4 className="text-sm font-bold text-white">6. CO₂e Avoided by Corridor (Completed Only)</h4>
-                <p className="text-[11px] text-slate-400">Excludes pending, accepted, cancelled, and rejected bookings</p>
+                <h4 className="text-sm font-bold text-white">6. Corridor Occupancy &amp; Settled Revenue</h4>
+                <p className="text-[11px] text-slate-400">Seat utilization and completed post-ride revenue across Bengaluru corridors</p>
               </div>
-              {(!charts.co2ByCorridor || charts.co2ByCorridor.length === 0) ? (
+              {(!charts.corridorPerformance || charts.corridorPerformance.length === 0) ? (
                 <div className="p-6 rounded-xl bg-[#111D35] border border-slate-800 text-center text-xs text-amber-300 font-mono">
-                  Insufficient completed ride data
+                  No corridor utilization data recorded yet
                 </div>
               ) : (
                 <div className="space-y-2.5">
-                  {charts.co2ByCorridor.map((item: any) => (
+                  {charts.corridorPerformance.map((item: any) => (
                     <div key={item.corridor} className="space-y-1">
                       <div className="flex items-center justify-between text-xs">
                         <span className="text-slate-300 truncate pr-2">{item.corridor}</span>
-                        <span className="font-mono font-bold text-emerald-400 tabular-nums shrink-0">
-                          {Number(item.co2Kg).toFixed(2)} kg ({item.completedBookings} done)
+                        <span className="font-mono font-bold text-cyan-300 tabular-nums shrink-0">
+                          {item.bookedSeats}/{item.totalSeats} seats ({item.occupancyPct}%) · ₹{Number(item.settledRevenue || 0).toFixed(0)}
                         </span>
                       </div>
                       <div className="h-2 bg-[#111D35] rounded-full overflow-hidden">
                         <div
-                          style={{ width: `${Math.round((Number(item.co2Kg) / maxCorridorCo2) * 100)}%` }}
-                          className="h-full rounded-full bg-emerald-400"
+                          style={{ width: `${Math.min(100, Math.max(0, Number(item.occupancyPct || 0)))}%` }}
+                          className="h-full rounded-full bg-gradient-to-r from-cyan-400 to-emerald-400"
                         />
                       </div>
                     </div>
@@ -596,7 +559,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigateHome =
             </div>
 
             <div className="flex items-center gap-2 self-stretch sm:self-auto overflow-x-auto text-xs">
-              {(['all', 'commuter', 'driver', 'passenger', 'coordinator', 'admin'] as const).map((r) => (
+              {(['all', 'passenger', 'driver', 'coordinator', 'admin'] as const).map((r) => (
                 <button
                   key={r}
                   onClick={() => setUserRoleFilter(r)}
@@ -635,7 +598,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigateHome =
                         <p className="text-[11px] font-mono text-slate-400">{u.email}</p>
                       </td>
                       <td className="px-4 py-3 capitalize font-mono text-[11px]">
-                        <span className="text-cyan-200">{u.role === 'user' ? 'commuter (dual)' : u.role}</span>
+                        <span className="text-cyan-200">{u.role}</span>
                         {u.isDriverVerified && (
                           <span className="block text-[10px] text-emerald-400">Driver Verified</span>
                         )}
@@ -1079,7 +1042,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigateHome =
                   : 'bg-[#111D35] text-slate-300 hover:text-white'
               }`}
             >
-              Corridor Performance & CO₂e Report
+              Corridor Performance Report
             </button>
             <button
               onClick={() => setActiveReportType('driver_performance')}

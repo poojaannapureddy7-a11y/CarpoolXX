@@ -1,7 +1,7 @@
 import crypto from 'crypto';
-import { Request } from 'express';
+import type { Request } from 'express';
 import { db } from './db.ts';
-import { User } from '../types';
+import type { User } from '../types/index.ts';
 
 export function hashPassword(password: string): string {
   const salt = crypto.randomBytes(16).toString('hex');
@@ -38,9 +38,15 @@ export function getRequestUser(req: Request): (User & { password_hash: string })
   return user;
 }
 
+export function isPassenger(user: Pick<User, 'role'> | null | undefined): boolean {
+  return Boolean(user && user.role === 'passenger');
+}
+
+export function isDriver(user: Pick<User, 'role'> | null | undefined): boolean {
+  return Boolean(user && user.role === 'driver');
+}
+
 export function isStandardUser(user: Pick<User, 'role'> | null | undefined): boolean {
-  return Boolean(
-    user && (user.role === 'user' || user.role === 'passenger' || user.role === 'driver')
-  );
+  return Boolean(user && (user.role === 'passenger' || user.role === 'driver'));
 }
 

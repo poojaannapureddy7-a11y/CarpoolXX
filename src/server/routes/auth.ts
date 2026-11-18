@@ -1,28 +1,26 @@
-import { Router, Request, Response } from 'express';
+import { Router } from 'express';
+import type { Request, Response } from 'express';
 import { db } from '../db.ts';
-import { UserRole } from '../../types';
-import { hashPassword, verifyPassword, sanitizeUser, getRequestUser, isStandardUser } from '../auth-utils.ts';
+import type { UserRole } from '../../types/index.ts';
+import { hashPassword, verifyPassword, sanitizeUser, getRequestUser } from '../auth-utils.ts';
 
 export const authRouter = Router();
 
 const buildProfilePayload = (userId: number, role: UserRole) => {
-  const standard = isStandardUser({ role });
-  const passengerProfile = standard
-    ? db.passengers.find((p) => p.passenger_id === userId) || null
-    : null;
-  const driverProfile = standard
-    ? db.drivers.find((d) => d.driver_id === userId) || null
-    : null;
-  const vehicle = standard
-    ? db.vehicles.find((v) => v.driver_id === userId) || null
-    : null;
-  const walletLedger = standard
-    ? db.walletLedger.filter((l) => l.user_id === userId)
-    : [];
+  const passengerProfile =
+    role === 'passenger' ? db.passengers.find((p) => p.passenger_id === userId) || null : null;
+  const driverProfile =
+    role === 'driver' ? db.drivers.find((d) => d.driver_id === userId) || null : null;
+  const vehicle =
+    role === 'driver' ? db.vehicles.find((v) => v.driver_id === userId) || null : null;
+  const walletLedger =
+    role === 'passenger' || role === 'driver'
+      ? db.walletLedger.filter((l) => l.user_id === userId)
+      : [];
   return { passengerProfile, driverProfile, vehicle, walletLedger };
 };
 
-// Register new commuter account (single account supporting both Find a Ride & Offer a Ride)
+// Register a dedicated Passenger or Driver account (strictly separated)
 // Coordinator & Admin are strictly single-operator and cannot register
 authRouter.post('/register', async (req: Request, res: Response) => {
   const {
@@ -49,6 +47,12 @@ authRouter.post('/register', async (req: Request, res: Response) => {
     });
   }
 
+  if (role !== 'passenger' && role !== 'driver') {
+    return res.status(400).json({
+      error: "Please select whether you are creating a 'passenger' or 'driver' account.",
+    });
+  }
+
   if (!fullName?.trim() || !email?.trim() || !phone?.trim() || !password) {
     return res.status(400).json({ error: 'Please provide your full name, email, mobile number, and password.' });
   }
@@ -57,11 +61,12 @@ authRouter.post('/register', async (req: Request, res: Response) => {
     return res.status(400).json({ error: 'Password must be at least 6 characters long.' });
   }
 
-  const wantsVehicle = Boolean(licenseNumber?.trim() || vehicleModel?.trim() || registrationNumber?.trim());
-  if (wantsVehicle && (!licenseNumber?.trim() || !vehicleModel?.trim() || !registrationNumber?.trim())) {
-    return res.status(400).json({
-      error: 'To register a vehicle during signup, provide driving license number, vehicle model, and registration number (or leave all vehicle fields blank and add them later).',
-    });
+  if (role === 'driver') {
+    if (!licenseNumber?.trim() || !vehicleModel?.trim() || !registrationNumber?.trim()) {
+      return res.status(400).json({
+        error: 'Driver registration requires driving license number, vehicle model, and registration number.',
+      });
+    }
   }
 
   const normalizedEmail = String(email).trim().toLowerCase();
@@ -71,14 +76,14 @@ authRouter.post('/register', async (req: Request, res: Response) => {
   }
 
   const newUserId = db.users.length > 0 ? Math.max(...db.users.map((u) => u.user_id)) + 1 : 1;
-  const startingWallet = 1500.0;
+  const startingWallet = role === 'passenger' ? 1500.0 : 0.0;
   const newUser = {
     user_id: newUserId,
     full_name: String(fullName).trim(),
     email: normalizedEmail,
     phone: String(phone).trim(),
     password_hash: hashPassword(String(password)),
-    role: 'user' as UserRole,
+    role: role as UserRole,
     wallet_balance: startingWallet,
     earnings_balance: 0.0,
     is_active: true,
@@ -89,18 +94,29 @@ authRouter.post('/register', async (req: Request, res: Response) => {
 
   db.users.push(newUser);
 
-  // Every standard user has a passenger capability profile by default
-  db.passengers.push({
-    passenger_id: newUserId,
-    emergency_contact: (emergencyContact && String(emergencyContact).trim()) || String(phone).trim(),
-    preferred_payment_mode: preferredPaymentMode || 'wallet',
-    corporate_domain: corporateDomain ? String(corporateDomain).trim() : undefined,
-    total_spent: 0,
-    carbon_saved_kg: 0,
-  });
+  if (role === 'passenger') {
+    db.passengers.push({
+      passenger_id: newUserId,
+      emergency_contact: (emergencyContact && String(emergencyContact).trim()) || String(phone).trim(),
+      preferred_payment_mode: preferredPaymentMode || 'wallet',
+      corporate_domain: corporateDomain ? String(corporateDomain).trim() : undefined,
+      total_spent: 0,
+      carbon_saved_kg: 0,
+    });
 
-  // Optional immediate vehicle & license onboarding on the exact same user_id
-  if (wantsVehicle) {
+    db.walletLedger.unshift({
+      ledger_id: db.walletLedger.length > 0 ? Math.max(...db.walletLedger.map((l) => l.ledger_id)) + 1 : 1,
+      user_id: newUserId,
+      transaction_id: `WELCOME-${newUserId}`,
+      entry_type: 'CREDIT',
+      amount: startingWallet,
+      balance_before: 0,
+      balance_after: startingWallet,
+      description: 'Welcome CarpoolX Passenger Wallet Balance',
+      status: 'SUCCESS',
+      created_at: new Date().toISOString(),
+    });
+  } else {
     db.drivers.push({
       driver_id: newUserId,
       license_number: String(licenseNumber).trim().toUpperCase(),
@@ -126,34 +142,21 @@ authRouter.post('/register', async (req: Request, res: Response) => {
     });
   }
 
-  db.walletLedger.unshift({
-    ledger_id: db.walletLedger.length > 0 ? Math.max(...db.walletLedger.map((l) => l.ledger_id)) + 1 : 1,
-    user_id: newUserId,
-    transaction_id: `WELCOME-${newUserId}`,
-    entry_type: 'CREDIT',
-    amount: startingWallet,
-    balance_before: 0,
-    balance_after: startingWallet,
-    description: 'Welcome CarpoolX Commuter Wallet Balance',
-    status: 'SUCCESS',
-    created_at: new Date().toISOString(),
-  });
-
   db.auditLogs.unshift({
     log_id: Date.now(),
     user_id: newUserId,
     user_name: newUser.full_name,
-    action: 'USER_REGISTERED',
+    action: role === 'driver' ? 'DRIVER_REGISTERED' : 'PASSENGER_REGISTERED',
     entity_type: 'user',
     entity_id: String(newUserId),
     ip_address: req.ip || '127.0.0.1',
-    details: { role: 'user', hasVehicle: wantsVehicle },
+    details: { role },
     created_at: new Date().toISOString(),
   });
 
   db.logSql(
     'INSERT INTO users (full_name, email, phone, role, wallet_balance, earnings_balance) VALUES (?, ?, ?, ?, ?, ?);',
-    [newUser.full_name, newUser.email, newUser.phone, 'user', startingWallet, 0],
+    [newUser.full_name, newUser.email, newUser.phone, role, startingWallet, 0],
     0.8,
     'SUCCESS'
   );
@@ -161,14 +164,17 @@ authRouter.post('/register', async (req: Request, res: Response) => {
   const profiles = buildProfilePayload(newUserId, newUser.role);
 
   res.status(201).json({
-    message: 'Commuter account created successfully. You can both Find Rides and Offer Rides with this single account.',
+    message:
+      role === 'driver'
+        ? 'Driver account and vehicle verified! You can now publish rides and manage passenger requests.'
+        : 'Passenger account created with ₹1,500.00 CarpoolX Wallet balance for post-ride settlements.',
     user: sanitizeUser(newUser),
     ...profiles,
     token: `carpoolx_token_${newUserId}_${Date.now()}`,
   });
 });
 
-// Login (verifies password cryptographically and enforces strict separation for coordinator & admin)
+// Login (verifies password cryptographically and enforces strict per-role portals across Passenger, Driver, Coordinator, and Admin)
 authRouter.post('/login', async (req: Request, res: Response) => {
   const { email, password, expectedRole } = req.body;
 
@@ -186,16 +192,24 @@ authRouter.post('/login', async (req: Request, res: Response) => {
     return res.status(403).json({ error: 'Your CarpoolX account has been deactivated by the administrator.' });
   }
 
-  if (expectedRole === 'admin' || expectedRole === 'coordinator') {
-    if (user.role !== expectedRole) {
+  if (expectedRole) {
+    if (expectedRole === 'admin' || expectedRole === 'coordinator') {
+      if (user.role !== expectedRole) {
+        return res.status(403).json({
+          error: `Access denied: this account does not hold ${expectedRole} clearance.`,
+        });
+      }
+    } else if (user.role !== expectedRole) {
+      const registeredLabel =
+        user.role === 'driver'
+          ? 'Driver'
+          : user.role === 'passenger'
+          ? 'Passenger'
+          : user.role === 'coordinator'
+          ? 'Coordinator'
+          : 'Administrator';
       return res.status(403).json({
-        error: `Access denied: this account does not hold ${expectedRole} clearance.`,
-      });
-    }
-  } else if (expectedRole) {
-    if (!isStandardUser(user)) {
-      return res.status(403).json({
-        error: `Operator account (${user.role}) must sign in through the ${user.role} portal.`,
+        error: `This account is registered as a ${registeredLabel}. Please sign in through the ${registeredLabel} login portal.`,
       });
     }
   }
@@ -212,10 +226,10 @@ authRouter.post('/login', async (req: Request, res: Response) => {
   });
 });
 
-// Disabled passwordless role switching to enforce per-user authentication
+// Disabled passwordless role switching to enforce strict Passenger/Driver account boundaries
 authRouter.post('/switch-role', (_req: Request, res: Response) => {
   return res.status(403).json({
-    error: 'Passwordless account switching is disabled. Switch between Passenger and Driver modes inside your session instead.',
+    error: 'Role switching is disabled. Passenger and Driver accounts are strictly separate — sign out and log in with the respective account.',
   });
 });
 

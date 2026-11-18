@@ -1,6 +1,7 @@
-import { Router, Request, Response } from 'express';
+import { Router } from 'express';
+import type { Request, Response } from 'express';
 import { db } from '../db.ts';
-import { getRequestUser, isStandardUser } from '../auth-utils.ts';
+import { getRequestUser, isPassenger } from '../auth-utils.ts';
 
 export const bookingsRouter = Router();
 
@@ -9,6 +10,10 @@ bookingsRouter.get('/my-bookings', (req: Request, res: Response) => {
   const authUser = getRequestUser(req);
   if (!authUser) {
     return res.status(401).json({ error: 'Authentication required to view bookings.' });
+  }
+
+  if (!isPassenger(authUser) && authUser.role !== 'admin') {
+    return res.status(403).json({ error: 'Only Passenger accounts can view personal ride bookings.' });
   }
 
   const passengerId =
@@ -37,8 +42,8 @@ bookingsRouter.post('/:id/edit-preview', (req: Request, res: Response) => {
   if (!authUser) {
     return res.status(401).json({ error: 'Authentication required to preview booking edit.' });
   }
-  if (!isStandardUser(authUser)) {
-    return res.status(403).json({ error: 'Only commuter accounts can edit ride bookings.' });
+  if (!isPassenger(authUser)) {
+    return res.status(403).json({ error: 'Only Passenger accounts can edit ride bookings.' });
   }
 
   const bookingId = Number(req.params.id);
@@ -73,8 +78,8 @@ bookingsRouter.patch('/:id/edit', async (req: Request, res: Response) => {
   if (!authUser) {
     return res.status(401).json({ error: 'Authentication required to edit booking.' });
   }
-  if (!isStandardUser(authUser)) {
-    return res.status(403).json({ error: 'Only commuter accounts can edit ride bookings.' });
+  if (!isPassenger(authUser)) {
+    return res.status(403).json({ error: 'Only Passenger accounts can edit ride bookings.' });
   }
 
   const bookingId = Number(req.params.id);
@@ -115,8 +120,8 @@ bookingsRouter.post('/:id/pay', async (req: Request, res: Response) => {
   if (!authUser) {
     return res.status(401).json({ error: 'Authentication required to complete payment.' });
   }
-  if (!isStandardUser(authUser)) {
-    return res.status(403).json({ error: 'Only commuter accounts can pay for ride bookings.' });
+  if (!isPassenger(authUser)) {
+    return res.status(403).json({ error: 'Only Passenger accounts can pay for completed ride bookings.' });
   }
 
   const bookingId = Number(req.params.id);
@@ -159,8 +164,8 @@ bookingsRouter.post('/wallet/topup', (req: Request, res: Response) => {
   if (!authUser) {
     return res.status(401).json({ error: 'Authentication required to add money to wallet.' });
   }
-  if (!isStandardUser(authUser)) {
-    return res.status(403).json({ error: 'Only commuter accounts maintain a CarpoolX Wallet.' });
+  if (!isPassenger(authUser)) {
+    return res.status(403).json({ error: 'Only Passenger accounts maintain a CarpoolX Wallet for ride payments.' });
   }
 
   const amount = Number(req.body?.amount);

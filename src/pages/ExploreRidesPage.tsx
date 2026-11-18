@@ -13,6 +13,7 @@ import {
   Car,
   Filter,
   ArrowLeftRight,
+  AlertCircle,
 } from 'lucide-react';
 import { api } from '../services/api.ts';
 import { Ride } from '../types';
@@ -53,6 +54,7 @@ export const ExploreRidesPage: React.FC<ExploreRidesPageProps> = ({
   const [sortBy, setSortBy] = useState<'compat' | 'time' | 'fare'>('compat');
   const [rides, setRides] = useState<Ride[]>([]);
   const [matchBanner, setMatchBanner] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [selectedRideForBooking, setSelectedRideForBooking] = useState<Ride | null>(null);
   const [expandedRideId, setExpandedRideId] = useState<number | null>(null);
@@ -64,6 +66,7 @@ export const ExploreRidesPage: React.FC<ExploreRidesPageProps> = ({
     c = corridorFilter
   ) => {
     setIsLoading(true);
+    setErrorMsg(null);
     try {
       const pCoords = resolveNodeCoords(o);
       const dCoords = resolveNodeCoords(d);
@@ -80,8 +83,9 @@ export const ExploreRidesPage: React.FC<ExploreRidesPageProps> = ({
       const visibleRides = (res.rides || []).filter((r) => !user || r.driver_id !== user.user_id);
       setRides(visibleRides);
       setMatchBanner(res.matchBanner || null);
-    } catch (err) {
-      console.error(err);
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Unable to load available carpools right now.');
+      setRides([]);
     } finally {
       setIsLoading(false);
     }
@@ -93,10 +97,6 @@ export const ExploreRidesPage: React.FC<ExploreRidesPageProps> = ({
     setSeats(initialSeats);
     fetchRides(initialOrigin, initialDestination, initialSeats, corridorFilter);
   }, [initialOrigin, initialDestination, initialSeats, user?.user_id]);
-
-  useEffect(() => {
-    fetchRides(origin, destination, seats, corridorFilter);
-  }, [corridorFilter]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -228,10 +228,24 @@ export const ExploreRidesPage: React.FC<ExploreRidesPageProps> = ({
             <span className="text-slate-400 font-semibold text-[11px] uppercase tracking-wider whitespace-nowrap">
               Filter Corridor:
             </span>
-            {['all', 'Silk Board', 'Outer Ring Road', 'Meridian', 'Airport', 'Manyata', 'Majestic'].map((corr) => (
+            {[
+              'all',
+              'Silk Board',
+              'Outer Ring Road',
+              'Meridian',
+              'Airport',
+              'Manyata',
+              'Majestic',
+              'HSR',
+              'South Central',
+              'North-East',
+            ].map((corr) => (
               <button
                 key={corr}
-                onClick={() => setCorridorFilter(corr)}
+                onClick={() => {
+                  setCorridorFilter(corr);
+                  fetchRides(origin, destination, seats, corr);
+                }}
                 className={`px-3 py-1.5 rounded-lg whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                   corridorFilter === corr
                     ? 'bg-gradient-to-r from-cyan-500/25 to-blue-600/25 border border-cyan-400/50 text-cyan-200 font-semibold'
@@ -257,9 +271,51 @@ export const ExploreRidesPage: React.FC<ExploreRidesPageProps> = ({
           </div>
         </div>
 
+        {/* Summary & Active Filter Bar */}
+        {!isLoading && !errorMsg && (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+            <span>
+              Showing <strong className="text-white font-mono">{sortedRides.length}</strong> active Bengaluru carpool{sortedRides.length === 1 ? '' : 's'}
+              {corridorFilter !== 'all' ? ` in "${corridorFilter}"` : ''}
+            </span>
+            {(origin || destination || corridorFilter !== 'all' || seats > 1) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setOrigin('');
+                  setDestination('');
+                  setSeats(1);
+                  setCorridorFilter('all');
+                  fetchRides('', '', 1, 'all');
+                }}
+                className="text-[11px] font-semibold text-cyan-300 hover:text-white underline cursor-pointer"
+              >
+                Clear All Filters
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Error Alert */}
+        {errorMsg && !isLoading && (
+          <div className="mt-6 p-4 rounded-xl bg-rose-500/15 border border-rose-500/35 text-xs text-rose-200 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+              <span>{errorMsg}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => fetchRides(origin, destination, seats, corridorFilter)}
+              className="px-3 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 font-semibold cursor-pointer shrink-0"
+            >
+              Retry
+            </button>
+          </div>
+        )}
+
         {/* Helpful Corridor Match Banner */}
-        {matchBanner && !isLoading && (
-          <div className="mt-6 p-3.5 rounded-xl bg-gradient-to-r from-cyan-950/60 via-indigo-950/50 to-[#0D1628] border border-cyan-500/35 text-xs text-cyan-200 flex flex-wrap items-center justify-between gap-3">
+        {matchBanner && !isLoading && !errorMsg && (
+          <div className="mt-4 p-3.5 rounded-xl bg-gradient-to-r from-cyan-950/60 via-indigo-950/50 to-[#0D1628] border border-cyan-500/35 text-xs text-cyan-200 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
               <Zap className="w-4 h-4 text-cyan-400 shrink-0" />
               <span>{matchBanner}</span>
@@ -290,9 +346,9 @@ export const ExploreRidesPage: React.FC<ExploreRidesPageProps> = ({
           ) : sortedRides.length === 0 ? (
             <div className="p-12 text-center rounded-2xl bg-[#0D1628] border border-slate-800 space-y-3">
               <Car className="w-10 h-10 text-cyan-400/60 mx-auto" />
-              <h3 className="text-sm font-bold text-white">All Active Seats Currently Booked</h3>
+              <h3 className="text-sm font-bold text-white">No Matching Active Rides Found</h3>
               <p className="text-xs text-slate-400 max-w-md mx-auto">
-                Reset seat filters to view all active Bengaluru corridor rides.
+                Reset location, corridor, or seat filters to view all active Bengaluru rides.
               </p>
               <button
                 onClick={() => {

@@ -1,6 +1,7 @@
-import { Router, Request, Response } from 'express';
-import { db, CO2E_KG_PER_KM } from '../db.ts';
-import { getRequestUser, sanitizeUser, isStandardUser } from '../auth-utils.ts';
+import { Router } from 'express';
+import type { Request, Response } from 'express';
+import { db } from '../db.ts';
+import { getRequestUser, sanitizeUser } from '../auth-utils.ts';
 
 export const adminRouter = Router();
 
@@ -15,7 +16,7 @@ const requireAdminAccess = (req: Request, res: Response): boolean => {
   return true;
 };
 
-// Live System KPIs, Financial Reconciliation, Transparent CO2e & 6 Data-Driven Charts
+// Live System KPIs, Financial Reconciliation & Data-Driven Charts
 adminRouter.get('/stats', (req: Request, res: Response) => {
   if (!requireAdminAccess(req, res)) return;
   const analytics = db.getAdminAnalytics();
@@ -35,17 +36,7 @@ adminRouter.get('/users', (req: Request, res: Response) => {
   let list = [...db.users];
 
   if (role && typeof role === 'string' && role !== 'all') {
-    if (role === 'user' || role === 'commuter') {
-      list = list.filter(isStandardUser);
-    } else if (role === 'driver') {
-      const driverIds = new Set(db.drivers.map((d) => d.driver_id));
-      list = list.filter((u) => driverIds.has(u.user_id));
-    } else if (role === 'passenger') {
-      const passengerIds = new Set(db.passengers.map((p) => p.passenger_id));
-      list = list.filter((u) => passengerIds.has(u.user_id));
-    } else {
-      list = list.filter((u) => u.role === role);
-    }
+    list = list.filter((u) => u.role === role);
   }
 
   if (query && typeof query === 'string') {
@@ -208,7 +199,6 @@ adminRouter.get('/reports/:type', (req: Request, res: Response) => {
         bookedSeats: number;
         completedBookings: number;
         completedRevenue: number;
-        co2SavedKg: number;
       }
     >();
 
@@ -220,7 +210,6 @@ adminRouter.get('/reports/:type', (req: Request, res: Response) => {
         bookedSeats: 0,
         completedBookings: 0,
         completedRevenue: 0,
-        co2SavedKg: 0,
       };
       entry.rides += 1;
       entry.totalSeats += r.total_seats;
@@ -237,7 +226,6 @@ adminRouter.get('/reports/:type', (req: Request, res: Response) => {
         bookedSeats: 0,
         completedBookings: 0,
         completedRevenue: 0,
-        co2SavedKg: 0,
       };
       if (b.status === 'accepted' || b.status === 'completed' || b.status === 'pending') {
         entry.bookedSeats += b.seats_booked;
@@ -245,8 +233,6 @@ adminRouter.get('/reports/:type', (req: Request, res: Response) => {
       if (b.status === 'completed') {
         entry.completedBookings += 1;
         entry.completedRevenue = Number((entry.completedRevenue + b.total_fare).toFixed(2));
-        const km = Number(b.estimated_distance_km || ride?.estimated_distance_km || 0);
-        entry.co2SavedKg = Number((entry.co2SavedKg + km * b.seats_booked * CO2E_KG_PER_KM).toFixed(2));
       }
       corridorMap.set(corridor, entry);
     }
@@ -257,11 +243,10 @@ adminRouter.get('/reports/:type', (req: Request, res: Response) => {
       completed_bookings: c.completedBookings,
       completed_revenue_inr: c.completedRevenue,
       occupancy: c.totalSeats > 0 ? `${Math.min(100, Math.round((c.bookedSeats / c.totalSeats) * 100))}%` : '0%',
-      co2_avoided_kg: c.co2SavedKg,
     }));
 
     return res.json({
-      title: 'Live Bengaluru Corridor Performance & CO2e Report',
+      title: 'Live Bengaluru Corridor Performance Report',
       rows: report,
     });
   }
@@ -422,7 +407,6 @@ adminRouter.post('/execute-sql', async (req: Request, res: Response) => {
         completed_bookings: analytics.bookings.completedBookings,
         wallet_liability_inr: analytics.financials.totalUserWalletLiability,
         completed_revenue_inr: analytics.financials.totalCompletedRidePayments,
-        co2_avoided_kg: analytics.co2Calculation.totalCo2AvoidedKg,
         rdbms_engine: 'MySQL 8.0 InnoDB (ACID Compliant)',
       },
     ];

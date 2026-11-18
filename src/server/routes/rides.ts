@@ -1,6 +1,7 @@
-import { Router, Request, Response } from 'express';
+import { Router } from 'express';
+import type { Request, Response } from 'express';
 import { db } from '../db.ts';
-import { getRequestUser, isStandardUser } from '../auth-utils.ts';
+import { getRequestUser, isPassenger, isDriver } from '../auth-utils.ts';
 
 export const ridesRouter = Router();
 
@@ -183,10 +184,10 @@ ridesRouter.get('/:id', (req: Request, res: Response) => {
 ridesRouter.post('/:id/book', async (req: Request, res: Response) => {
   const authUser = getRequestUser(req);
   if (!authUser) {
-    return res.status(401).json({ error: 'Please sign in or create a commuter account before booking a ride.' });
+    return res.status(401).json({ error: 'Please sign in or create a Passenger account before booking a ride.' });
   }
-  if (!isStandardUser(authUser)) {
-    return res.status(403).json({ error: 'Coordinator and Administrator accounts cannot book commuter rides.' });
+  if (!isPassenger(authUser)) {
+    return res.status(403).json({ error: 'Only Passenger accounts can book rides. Sign in with a Passenger account to reserve seats.' });
   }
 
   const rideId = Number(req.params.id);
@@ -225,18 +226,21 @@ ridesRouter.post('/:id/book', async (req: Request, res: Response) => {
   });
 });
 
-// Publish a new ride (any standard commuter with a registered vehicle on their user_id)
+// Publish a new ride (verified Driver accounts only)
 ridesRouter.post('/', async (req: Request, res: Response) => {
   const authUser = getRequestUser(req);
-  if (!authUser || !isStandardUser(authUser)) {
-    return res.status(403).json({ error: 'Please sign in with a commuter account to offer a ride.' });
+  if (!authUser) {
+    return res.status(401).json({ error: 'Please sign in with a Driver account to offer a ride.' });
+  }
+  if (!isDriver(authUser)) {
+    return res.status(403).json({ error: 'Only verified Driver accounts can publish rides. Sign in with a Driver account.' });
   }
 
   const driverProfile = db.drivers.find((d) => d.driver_id === authUser.user_id);
   const driverVehicle = db.vehicles.find((v) => v.driver_id === authUser.user_id);
   if (!driverProfile || !driverVehicle) {
     return res.status(400).json({
-      error: 'Please register your vehicle & driving license in the Offer a Ride (Driver) console before publishing a ride.',
+      error: 'Please complete your vehicle & driving license registration in the Driver Console before publishing a ride.',
       statusCode: 'DRIVER_PROFILE_REQUIRED',
     });
   }

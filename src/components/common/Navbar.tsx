@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Car, ChevronDown, LogOut, LayoutDashboard, UserCheck, Users, Wallet, Search } from 'lucide-react';
+import { Car, ChevronDown, LogOut, LayoutDashboard, UserCheck, Users, Search } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext.tsx';
 import { UserRole } from '../../types';
 import { DbStatusBadge } from './DbStatusBadge.tsx';
@@ -13,9 +13,8 @@ export const Navbar: React.FC<NavbarProps> = ({ currentView, onNavigate }) => {
   const {
     user,
     role,
-    isStandardCommuter,
-    activeMode,
-    setActiveMode,
+    isPassenger,
+    isDriver,
     logout,
     openLoginModal,
     openRegisterModal,
@@ -23,16 +22,15 @@ export const Navbar: React.FC<NavbarProps> = ({ currentView, onNavigate }) => {
   const [menuOpen, setMenuOpen] = useState(false);
 
   const roleLabels: Record<UserRole, string> = {
-    user: activeMode === 'driver' ? 'Driver Mode' : 'Passenger Mode',
-    passenger: activeMode === 'driver' ? 'Driver Mode' : 'Passenger Mode',
-    driver: activeMode === 'driver' ? 'Driver Mode' : 'Passenger Mode',
+    passenger: 'Passenger',
+    driver: 'Driver',
     coordinator: 'Coordinator',
     admin: 'Administrator',
   };
 
   return (
-    <header className="sticky top-0 z-40 bg-[#080E1C]/90 backdrop-blur-md border-b border-slate-800/80 px-6 py-3.5 transition-colors">
-      <div className="max-w-7xl mx-auto flex items-center justify-between gap-4 sm:gap-8">
+    <header className="sticky top-0 z-40 bg-[#080E1C]/90 backdrop-blur-md border-b border-slate-800/80 px-4 sm:px-6 py-3.5 transition-colors">
+      <div className="max-w-7xl mx-auto flex items-center justify-between gap-3 sm:gap-8">
         {/* ZONE 1: Brand wordmark */}
         <button
           onClick={() => onNavigate('landing')}
@@ -62,7 +60,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentView, onNavigate }) => {
               currentView === 'explore' ? 'text-cyan-400 font-semibold' : 'text-slate-300'
             }`}
           >
-            Explore Rides
+            Find Rides
           </button>
           <button
             onClick={() => onNavigate('corridors')}
@@ -80,51 +78,25 @@ export const Navbar: React.FC<NavbarProps> = ({ currentView, onNavigate }) => {
               }`}
             >
               <LayoutDashboard className="w-3.5 h-3.5 text-cyan-400" />
-              {isStandardCommuter
-                ? activeMode === 'driver'
-                  ? 'Driver Console'
-                  : 'Passenger Console'
-                : `${roleLabels[role]} Console`}
+              {`${roleLabels[role]} Console`}
             </button>
           )}
         </nav>
 
-        {/* ZONE 3: Dual-Mode Switcher + Account Menu */}
-        <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
-          {isStandardCommuter && (
-            <div className="hidden lg:flex items-center p-0.5 rounded-lg bg-[#111D35] border border-slate-700/80 text-[11px]">
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveMode('passenger');
-                  onNavigate('dashboard');
-                }}
-                className={`px-2.5 py-1 rounded-md font-semibold flex items-center gap-1 transition-all cursor-pointer ${
-                  activeMode === 'passenger'
-                    ? 'bg-cyan-500 text-slate-950 font-bold'
-                    : 'text-slate-300 hover:text-white'
-                }`}
-              >
-                <Search className="w-3 h-3" />
-                <span>Find a Ride</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveMode('driver');
-                  onNavigate('dashboard');
-                }}
-                className={`px-2.5 py-1 rounded-md font-semibold flex items-center gap-1 transition-all cursor-pointer ${
-                  activeMode === 'driver'
-                    ? 'bg-emerald-500 text-slate-950 font-bold'
-                    : 'text-slate-300 hover:text-white'
-                }`}
-              >
-                <Car className="w-3 h-3" />
-                <span>Offer a Ride</span>
-              </button>
-            </div>
-          )}
+        {/* ZONE 3: Mobile Find Rides + Account Menu */}
+        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+          <button
+            type="button"
+            onClick={() => onNavigate('explore')}
+            className={`md:hidden px-2.5 py-1.5 rounded-lg border text-xs font-semibold flex items-center gap-1 cursor-pointer ${
+              currentView === 'explore'
+                ? 'bg-cyan-500/20 border-cyan-400/50 text-cyan-300'
+                : 'bg-[#111D35] border-slate-700 text-slate-200'
+            }`}
+          >
+            <Search className="w-3.5 h-3.5 text-cyan-400" />
+            <span>Find Rides</span>
+          </button>
 
           <DbStatusBadge />
 
@@ -138,11 +110,19 @@ export const Navbar: React.FC<NavbarProps> = ({ currentView, onNavigate }) => {
                   {user.full_name.charAt(0).toUpperCase()}
                 </div>
                 <span className="hidden sm:inline font-medium">{user.full_name}</span>
-                {isStandardCommuter && (
+                {isPassenger && (
                   <>
                     <span className="text-slate-500 text-[10px]">·</span>
                     <span className="font-mono text-[11px] text-emerald-400 font-bold">
                       ₹{(user.wallet_balance ?? 0).toFixed(0)}
+                    </span>
+                  </>
+                )}
+                {isDriver && (
+                  <>
+                    <span className="text-slate-500 text-[10px]">·</span>
+                    <span className="font-mono text-[11px] text-emerald-400 font-bold">
+                      ₹{(user.earnings_balance ?? 0).toFixed(0)}
                     </span>
                   </>
                 )}
@@ -161,20 +141,19 @@ export const Navbar: React.FC<NavbarProps> = ({ currentView, onNavigate }) => {
                       <span className="font-mono text-[10px] text-cyan-300">ID #{user.user_id}</span>
                     </div>
                     <p className="text-[11px] text-slate-400 truncate">{user.email}</p>
-                    {isStandardCommuter ? (
-                      <div className="grid grid-cols-2 gap-2 pt-1.5 font-mono text-[10px]">
-                        <div className="p-1.5 rounded bg-[#111D35] border border-slate-800">
-                          <span className="text-slate-400 block">Wallet</span>
-                          <span className="text-emerald-400 font-bold">
-                            ₹{(user.wallet_balance ?? 0).toFixed(2)}
-                          </span>
-                        </div>
-                        <div className="p-1.5 rounded bg-[#111D35] border border-slate-800">
-                          <span className="text-slate-400 block">Earnings</span>
-                          <span className="text-cyan-300 font-bold">
-                            ₹{(user.earnings_balance ?? 0).toFixed(2)}
-                          </span>
-                        </div>
+                    {isPassenger ? (
+                      <div className="p-2 rounded bg-[#111D35] border border-slate-800 font-mono text-[10px] flex items-center justify-between mt-1">
+                        <span className="text-slate-400">Passenger Wallet</span>
+                        <span className="text-emerald-400 font-bold">
+                          ₹{(user.wallet_balance ?? 0).toFixed(2)}
+                        </span>
+                      </div>
+                    ) : isDriver ? (
+                      <div className="p-2 rounded bg-[#111D35] border border-slate-800 font-mono text-[10px] flex items-center justify-between mt-1">
+                        <span className="text-slate-400">Driver Earnings</span>
+                        <span className="text-emerald-400 font-bold">
+                          ₹{(user.earnings_balance ?? 0).toFixed(2)}
+                        </span>
                       </div>
                     ) : (
                       <p className="text-[10px] text-cyan-400 uppercase font-mono mt-0.5">{roleLabels[role]}</p>
@@ -182,57 +161,18 @@ export const Navbar: React.FC<NavbarProps> = ({ currentView, onNavigate }) => {
                   </div>
 
                   <div className="py-1 space-y-1">
-                    {isStandardCommuter ? (
-                      <>
-                        <button
-                          onClick={() => {
-                            setActiveMode('passenger');
-                            setMenuOpen(false);
-                            onNavigate('dashboard');
-                          }}
-                          className={`w-full flex items-center justify-between px-3 py-1.5 rounded-md text-xs transition-colors cursor-pointer ${
-                            activeMode === 'passenger'
-                              ? 'bg-cyan-500/15 text-cyan-300 font-semibold'
-                              : 'text-slate-200 hover:bg-[#162544]'
-                          }`}
-                        >
-                          <span className="flex items-center gap-2">
-                            <Search className="w-3.5 h-3.5 text-cyan-400" />
-                            Find a Ride (Passenger Mode)
-                          </span>
-                        </button>
-                        <button
-                          onClick={() => {
-                            setActiveMode('driver');
-                            setMenuOpen(false);
-                            onNavigate('dashboard');
-                          }}
-                          className={`w-full flex items-center justify-between px-3 py-1.5 rounded-md text-xs transition-colors cursor-pointer ${
-                            activeMode === 'driver'
-                              ? 'bg-emerald-500/15 text-emerald-300 font-semibold'
-                              : 'text-slate-200 hover:bg-[#162544]'
-                          }`}
-                        >
-                          <span className="flex items-center gap-2">
-                            <Car className="w-3.5 h-3.5 text-emerald-400" />
-                            Offer a Ride (Driver Mode)
-                          </span>
-                        </button>
-                      </>
-                    ) : (
-                      <button
-                        onClick={() => {
-                          setMenuOpen(false);
-                          onNavigate('dashboard');
-                        }}
-                        className="w-full flex items-center justify-between px-3 py-1.5 rounded-md text-xs text-slate-200 hover:bg-[#162544] hover:text-white transition-colors cursor-pointer"
-                      >
-                        <span className="flex items-center gap-2">
-                          <UserCheck className="w-3.5 h-3.5 text-cyan-400" />
-                          My Profile & Console
-                        </span>
-                      </button>
-                    )}
+                    <button
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onNavigate('dashboard');
+                      }}
+                      className="w-full flex items-center justify-between px-3 py-1.5 rounded-md text-xs text-slate-200 hover:bg-[#162544] hover:text-white transition-colors cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2">
+                        <UserCheck className="w-3.5 h-3.5 text-cyan-400" />
+                        {`${roleLabels[role]} Profile & Console`}
+                      </span>
+                    </button>
 
                     <button
                       onClick={() => {
@@ -243,7 +183,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentView, onNavigate }) => {
                     >
                       <span className="flex items-center gap-2">
                         <Users className="w-3.5 h-3.5 text-slate-400" />
-                        Switch Account
+                        Switch Account / Portal
                       </span>
                     </button>
                   </div>

@@ -1,7 +1,8 @@
-import { Router, Request, Response } from 'express';
+import { Router } from 'express';
+import type { Request, Response } from 'express';
 import { db } from '../db.ts';
 import { getRequestUser, isStandardUser } from '../auth-utils.ts';
-import { IssueCategory } from '../../types';
+import type { IssueCategory } from '../../types/index.ts';
 
 export const issuesRouter = Router();
 
@@ -31,11 +32,11 @@ issuesRouter.post('/', (req: Request, res: Response) => {
     return res.status(401).json({ error: 'Authentication required to submit an issue.' });
   }
   if (!isStandardUser(authUser)) {
-    return res.status(403).json({ error: 'Only commuter (passenger/driver) accounts submit ride support issues.' });
+    return res.status(403).json({ error: 'Only Passenger and Driver accounts submit ride support issues.' });
   }
 
-  const { reportedByRole, rideId, bookingId, category, severity, description } = req.body;
-  const role: 'passenger' | 'driver' = reportedByRole === 'driver' ? 'driver' : 'passenger';
+  const { rideId, bookingId, category, severity, description } = req.body;
+  const role: 'passenger' | 'driver' = authUser.role === 'driver' ? 'driver' : 'passenger';
   const cleanCategory: IssueCategory = VALID_CATEGORIES.has(category) ? category : 'technical_error';
   const cleanSeverity: 'low' | 'medium' | 'high' | 'critical' = ['low', 'medium', 'high', 'critical'].includes(severity)
     ? severity
@@ -88,7 +89,7 @@ issuesRouter.post('/:id/reply', (req: Request, res: Response) => {
   }
 
   const issueId = Number(req.params.id);
-  const { message, senderRole } = req.body;
+  const { message } = req.body;
   const existing = db.issues.find((i) => i.issue_id === issueId);
   if (!existing) {
     return res.status(404).json({ error: 'Issue ticket not found.' });
@@ -103,9 +104,9 @@ issuesRouter.post('/:id/reply', (req: Request, res: Response) => {
       ? 'admin'
       : authUser.role === 'coordinator'
       ? 'coordinator'
-      : senderRole === 'driver'
+      : authUser.role === 'driver'
       ? 'driver'
-      : existing.reported_by_role;
+      : 'passenger';
 
   const result = db.replyToIssue({
     issueId,

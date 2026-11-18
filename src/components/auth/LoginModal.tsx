@@ -6,7 +6,7 @@ import {
   AlertCircle,
   ArrowRight,
   ArrowLeft,
-  Users,
+  UserCheck,
   Car,
   Compass,
   ShieldCheck,
@@ -34,17 +34,18 @@ export const LoginModal: React.FC = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
 
-  // Unified Commuter Registration form state
+  // Shared registration fields
   const [fullName, setFullName] = useState('');
   const [regEmail, setRegEmail] = useState('');
   const [phone, setPhone] = useState('+91 ');
   const [regPassword, setRegPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+
+  // Passenger-specific fields
   const [corporateDomain, setCorporateDomain] = useState('');
   const [emergencyContact, setEmergencyContact] = useState('+91 ');
 
-  // Optional vehicle fields during signup (can also be added later inside Offer a Ride)
-  const [includeVehicle, setIncludeVehicle] = useState(false);
+  // Driver-specific fields (required when registering as Driver)
   const [licenseNumber, setLicenseNumber] = useState('');
   const [vehicleModel, setVehicleModel] = useState('');
   const [registrationNumber, setRegistrationNumber] = useState('');
@@ -90,7 +91,7 @@ export const LoginModal: React.FC = () => {
 
   const handleRegisterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (selectedAuthRole === 'coordinator' || selectedAuthRole === 'admin') {
+    if (selectedAuthRole !== 'passenger' && selectedAuthRole !== 'driver') {
       setError('Coordinator and Admin accounts cannot be created via signup.');
       return;
     }
@@ -102,20 +103,29 @@ export const LoginModal: React.FC = () => {
       setError('Passwords do not match.');
       return;
     }
+    if (
+      selectedAuthRole === 'driver' &&
+      (!licenseNumber.trim() || !vehicleModel.trim() || !registrationNumber.trim())
+    ) {
+      setError('Driver registration requires your driving license number, vehicle model, and registration number.');
+      return;
+    }
 
     setIsSubmitting(true);
     setError(null);
     try {
       await register({
-        role: 'user',
+        role: selectedAuthRole,
         fullName: fullName.trim(),
         email: regEmail.trim(),
         phone: phone.trim(),
         password: regPassword,
-        corporateDomain: corporateDomain.trim() || undefined,
-        emergencyContact: emergencyContact.trim() !== '+91' ? emergencyContact.trim() : phone.trim(),
-        ...(includeVehicle
+        ...(selectedAuthRole === 'passenger'
           ? {
+              corporateDomain: corporateDomain.trim() || undefined,
+              emergencyContact: emergencyContact.trim() !== '+91' ? emergencyContact.trim() : phone.trim(),
+            }
+          : {
               licenseNumber: licenseNumber.trim(),
               vehicleModel: vehicleModel.trim(),
               registrationNumber: registrationNumber.trim(),
@@ -123,8 +133,7 @@ export const LoginModal: React.FC = () => {
               fuelType,
               vehicleColor: vehicleColor.trim() || 'Titanium Grey',
               totalCapacity,
-            }
-          : {}),
+            }),
       });
     } catch (err: any) {
       setError(err.message || 'Account creation failed.');
@@ -134,6 +143,7 @@ export const LoginModal: React.FC = () => {
   };
 
   const isPrivileged = selectedAuthRole === 'coordinator' || selectedAuthRole === 'admin';
+  const isDriverRole = selectedAuthRole === 'driver';
 
   const roleCards: {
     id: UserRole;
@@ -142,17 +152,24 @@ export const LoginModal: React.FC = () => {
     badge: string;
     icon: React.ReactNode;
     accent: string;
-    spanFull?: boolean;
   }[] = [
     {
-      id: 'user',
-      title: 'Commuter (Find & Offer Rides)',
+      id: 'passenger',
+      title: 'Passenger',
       subtitle:
-        'Single unified account with one unique User ID. Book rides as a Passenger or offer rides as a Driver anytime and switch seamlessly.',
-      badge: 'Unified User Account · Open Signup',
-      icon: <Users className="w-5 h-5 text-cyan-400" />,
-      accent: 'hover:border-cyan-400/60 hover:bg-[#132242]',
-      spanFull: true,
+        'Existing Passenger Sign In or New Registration — search active carpools, edit pending dropoffs, and pay via Wallet after ride completion.',
+      badge: 'Passenger Portal · ₹1,500 Wallet',
+      icon: <UserCheck className="w-5 h-5 text-cyan-400" />,
+      accent: 'border-cyan-500/30 hover:border-cyan-400/70 hover:bg-[#132242]',
+    },
+    {
+      id: 'driver',
+      title: 'Driver',
+      subtitle:
+        'Existing Driver Sign In or New Registration — verify your license & vehicle once, publish rides, manage requests, and track settled earnings.',
+      badge: 'Driver Portal · Vehicle Verified',
+      icon: <Car className="w-5 h-5 text-emerald-400" />,
+      accent: 'border-emerald-500/30 hover:border-emerald-400/70 hover:bg-[#10293d]',
     },
     {
       id: 'coordinator',
@@ -199,10 +216,10 @@ export const LoginModal: React.FC = () => {
                 CarpoolX Identity Gateway
               </span>
               <h3 className="text-2xl font-extrabold text-white mt-1">
-                Sign In or Create Your CarpoolX Account
+                Select Your Portal to Sign In or Register
               </h3>
               <p className="text-xs text-slate-400 mt-1">
-                Every regular user uses one account for both finding rides (Passenger) and offering rides (Driver). Coordinator and Admin dashboards remain locked to single authorized operators.
+                Passenger and Driver accounts are strictly separated. Existing Passengers sign in via the Passenger portal, existing Drivers via the Driver portal.
               </p>
             </div>
 
@@ -212,9 +229,7 @@ export const LoginModal: React.FC = () => {
                   key={card.id}
                   type="button"
                   onClick={() => handleSelectRole(card.id)}
-                  className={`p-4 rounded-2xl bg-[#111D35] border border-slate-800 text-left transition-all cursor-pointer flex flex-col justify-between gap-3 ${
-                    card.spanFull ? 'sm:col-span-2 border-cyan-500/30' : ''
-                  } ${card.accent}`}
+                  className={`p-4 rounded-2xl bg-[#111D35] border border-slate-800 text-left transition-all cursor-pointer flex flex-col justify-between gap-3 ${card.accent}`}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="w-10 h-10 rounded-xl bg-[#080E1C] border border-slate-800 flex items-center justify-center shrink-0">
@@ -261,31 +276,51 @@ export const LoginModal: React.FC = () => {
               className="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-cyan-300 transition-colors cursor-pointer"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
-              <span>Back to Account Type</span>
+              <span>Back to Portal Selection</span>
             </button>
 
             <div>
               <div className="flex items-center gap-2 mb-1">
                 <span className="text-[11px] font-bold text-cyan-400 uppercase tracking-wider">
-                  {isPrivileged ? 'Restricted Operator Access' : 'Unified Commuter Account'}
+                  {isPrivileged
+                    ? 'Restricted Operator Access'
+                    : isDriverRole
+                    ? 'Dedicated Driver Portal'
+                    : 'Dedicated Passenger Portal'}
                 </span>
-                <span className="px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 font-mono text-[10px] font-bold uppercase">
-                  {isPrivileged ? selectedAuthRole : 'Passenger + Driver'}
+                <span
+                  className={`px-2 py-0.5 rounded-full font-mono text-[10px] font-bold uppercase ${
+                    isDriverRole
+                      ? 'bg-emerald-500/20 text-emerald-300'
+                      : isPrivileged
+                      ? 'bg-amber-500/20 text-amber-300'
+                      : 'bg-cyan-500/20 text-cyan-300'
+                  }`}
+                >
+                  {selectedAuthRole}
                 </span>
               </div>
               <h3 className="text-xl font-extrabold text-white">
                 {isPrivileged
                   ? `${selectedAuthRole === 'admin' ? 'Administrator' : 'Coordinator'} Sign In`
                   : authModalMode === 'register'
-                  ? 'Create Your CarpoolX Account'
-                  : 'Commuter Sign In'}
+                  ? isDriverRole
+                    ? 'Create Driver Account'
+                    : 'Create Passenger Account'
+                  : isDriverRole
+                  ? 'Existing Driver Sign In'
+                  : 'Existing Passenger Sign In'}
               </h3>
               <p className="text-xs text-slate-400 mt-1">
                 {isPrivileged
                   ? `Single authorized ${selectedAuthRole} account only. Enter your credentials manually to unlock this dashboard.`
                   : authModalMode === 'register'
-                  ? 'One unique User ID gives you access to both Find a Ride (Passenger) and Offer a Ride (Driver) with ₹1,500 starter wallet credit.'
-                  : 'Sign in once — switch freely between Passenger and Driver modes inside your session.'}
+                  ? isDriverRole
+                    ? 'Register your driving license and vehicle details to publish rides and receive passenger payouts.'
+                    : 'Create a dedicated Passenger account with ₹1,500 CarpoolX Wallet balance for post-ride settlements.'
+                  : isDriverRole
+                  ? 'Sign in with your existing Driver email and password to manage rides and passenger requests.'
+                  : 'Sign in with your existing Passenger email and password to book rides and manage your Wallet.'}
               </p>
             </div>
 
@@ -299,12 +334,14 @@ export const LoginModal: React.FC = () => {
                   }}
                   className={`py-2 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                     authModalMode === 'login'
-                      ? 'bg-cyan-500 text-slate-950 font-bold shadow-sm'
+                      ? isDriverRole
+                        ? 'bg-emerald-500 text-slate-950 font-bold shadow-sm'
+                        : 'bg-cyan-500 text-slate-950 font-bold shadow-sm'
                       : 'text-slate-400 hover:text-white'
                   }`}
                 >
                   <LogIn className="w-3.5 h-3.5" />
-                  <span>Sign In</span>
+                  <span>{isDriverRole ? 'Driver Sign In' : 'Passenger Sign In'}</span>
                 </button>
                 <button
                   type="button"
@@ -314,12 +351,14 @@ export const LoginModal: React.FC = () => {
                   }}
                   className={`py-2 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                     authModalMode === 'register'
-                      ? 'bg-cyan-500 text-slate-950 font-bold shadow-sm'
+                      ? isDriverRole
+                        ? 'bg-emerald-500 text-slate-950 font-bold shadow-sm'
+                        : 'bg-cyan-500 text-slate-950 font-bold shadow-sm'
                       : 'text-slate-400 hover:text-white'
                   }`}
                 >
                   <UserPlus className="w-3.5 h-3.5" />
-                  <span>Create Account</span>
+                  <span>{isDriverRole ? 'New Driver Signup' : 'New Passenger Signup'}</span>
                 </button>
               </div>
             )}
@@ -336,7 +375,11 @@ export const LoginModal: React.FC = () => {
               <form onSubmit={handleLoginSubmit} className="space-y-4">
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-400 mb-1">
-                    {isPrivileged ? 'Authorized Operator Email' : 'Email Address'}
+                    {isPrivileged
+                      ? 'Authorized Operator Email'
+                      : isDriverRole
+                      ? 'Registered Driver Email'
+                      : 'Registered Passenger Email'}
                   </label>
                   <div className="relative">
                     <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
@@ -351,7 +394,9 @@ export const LoginModal: React.FC = () => {
                           ? 'Enter administrator email'
                           : selectedAuthRole === 'coordinator'
                           ? 'Enter coordinator email'
-                          : 'Enter your registered email'
+                          : isDriverRole
+                          ? 'Enter your Driver email'
+                          : 'Enter your Passenger email'
                       }
                       className="w-full bg-[#111D35] border border-slate-700 rounded-xl pl-9 pr-3 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400"
                     />
@@ -379,19 +424,25 @@ export const LoginModal: React.FC = () => {
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-500 hover:from-blue-500 hover:to-cyan-400 text-white font-bold text-xs transition-all shadow-md shadow-cyan-500/20 disabled:opacity-50 cursor-pointer flex items-center justify-center gap-2"
+                  className={`w-full py-2.5 px-4 rounded-xl text-white font-bold text-xs transition-all shadow-md disabled:opacity-50 cursor-pointer flex items-center justify-center gap-2 ${
+                    isDriverRole
+                      ? 'bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 shadow-emerald-500/20'
+                      : 'bg-gradient-to-r from-blue-600 to-cyan-500 hover:from-blue-500 hover:to-cyan-400 shadow-cyan-500/20'
+                  }`}
                 >
                   {isSubmitting
                     ? 'Verifying Credentials...'
                     : isPrivileged
                     ? `Sign In as ${selectedAuthRole}`
-                    : 'Sign In to CarpoolX'}
+                    : isDriverRole
+                    ? 'Sign In to Driver Portal'
+                    : 'Sign In to Passenger Portal'}
                   <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               </form>
             )}
 
-            {/* UNIFIED COMMUTER REGISTRATION FORM */}
+            {/* DEDICATED REGISTRATION FORM */}
             {!isPrivileged && authModalMode === 'register' && (
               <form onSubmit={handleRegisterSubmit} className="space-y-3.5 max-h-[65vh] overflow-y-auto pr-1">
                 <div>
@@ -403,7 +454,7 @@ export const LoginModal: React.FC = () => {
                     required
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
-                    placeholder="e.g. Pooja Annapureddy"
+                    placeholder={isDriverRole ? 'e.g. Rajesh Kumar' : 'e.g. Pooja Annapureddy'}
                     className="w-full bg-[#111D35] border border-slate-700 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400"
                   />
                 </div>
@@ -437,153 +488,140 @@ export const LoginModal: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-400 mb-1">
-                      Organization / Workplace (Optional)
-                    </label>
-                    <input
-                      type="text"
-                      value={corporateDomain}
-                      onChange={(e) => setCorporateDomain(e.target.value)}
-                      placeholder="e.g. Infosys, TechCorp"
-                      className="w-full bg-[#111D35] border border-slate-700 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400"
-                    />
+                {!isDriverRole && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-400 mb-1">
+                        Organization / Workplace (Optional)
+                      </label>
+                      <input
+                        type="text"
+                        value={corporateDomain}
+                        onChange={(e) => setCorporateDomain(e.target.value)}
+                        placeholder="e.g. Infosys, TechCorp"
+                        className="w-full bg-[#111D35] border border-slate-700 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-400 mb-1">
+                        Emergency Contact (Optional)
+                      </label>
+                      <input
+                        type="tel"
+                        value={emergencyContact}
+                        onChange={(e) => setEmergencyContact(e.target.value)}
+                        placeholder="+91 98800 00000"
+                        className="w-full bg-[#111D35] border border-slate-700 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400"
+                      />
+                    </div>
                   </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-400 mb-1">
-                      Emergency Contact (Optional)
-                    </label>
-                    <input
-                      type="tel"
-                      value={emergencyContact}
-                      onChange={(e) => setEmergencyContact(e.target.value)}
-                      placeholder="+91 98800 00000"
-                      className="w-full bg-[#111D35] border border-slate-700 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400"
-                    />
-                  </div>
-                </div>
+                )}
 
-                {/* Optional Vehicle Registration */}
-                <div className="p-3.5 rounded-xl bg-[#111D35] border border-slate-800 space-y-3">
-                  <label className="flex items-center justify-between gap-2 cursor-pointer">
-                    <span className="flex items-center gap-2 text-xs font-semibold text-emerald-300">
+                {isDriverRole && (
+                  <div className="p-3.5 rounded-xl bg-[#111D35] border border-emerald-500/30 space-y-3">
+                    <div className="flex items-center gap-2 text-xs font-semibold text-emerald-300">
                       <Car className="w-4 h-4 text-emerald-400" />
-                      <span>Add a Vehicle Now (to Offer Rides)</span>
-                    </span>
-                    <input
-                      type="checkbox"
-                      checked={includeVehicle}
-                      onChange={(e) => setIncludeVehicle(e.target.checked)}
-                      className="rounded border-slate-700 bg-[#080E1C] text-cyan-500 focus:ring-cyan-500"
-                    />
-                  </label>
-                  <p className="text-[11px] text-slate-400">
-                    Optional — you can also register your vehicle anytime later from the Offer a Ride (Driver) console using this same account.
-                  </p>
-
-                  {includeVehicle && (
-                    <div className="space-y-3 pt-2 border-t border-slate-800">
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div>
-                          <label className="block text-[10px] text-slate-400 mb-0.5">
-                            Driving License Number
-                          </label>
-                          <input
-                            type="text"
-                            required={includeVehicle}
-                            value={licenseNumber}
-                            onChange={(e) => setLicenseNumber(e.target.value)}
-                            placeholder="KA-01-2022-0091823"
-                            className="w-full bg-[#080E1C] border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white font-mono"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-[10px] text-slate-400 mb-0.5">
-                            Vehicle Registration Number
-                          </label>
-                          <input
-                            type="text"
-                            required={includeVehicle}
-                            value={registrationNumber}
-                            onChange={(e) => setRegistrationNumber(e.target.value)}
-                            placeholder="KA-04-AB-1234"
-                            className="w-full bg-[#080E1C] border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white font-mono"
-                          />
-                        </div>
+                      <span>Required Driver License &amp; Vehicle Details</span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[10px] text-slate-400 mb-0.5">
+                          Driving License Number *
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={licenseNumber}
+                          onChange={(e) => setLicenseNumber(e.target.value)}
+                          placeholder="KA-01-2022-0091823"
+                          className="w-full bg-[#080E1C] border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white font-mono"
+                        />
                       </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div>
-                          <label className="block text-[10px] text-slate-400 mb-0.5">
-                            Vehicle Make & Model
-                          </label>
-                          <input
-                            type="text"
-                            required={includeVehicle}
-                            value={vehicleModel}
-                            onChange={(e) => setVehicleModel(e.target.value)}
-                            placeholder="e.g. Tata Nexon EV"
-                            className="w-full bg-[#080E1C] border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-[10px] text-slate-400 mb-0.5">
-                            Vehicle Color
-                          </label>
-                          <input
-                            type="text"
-                            value={vehicleColor}
-                            onChange={(e) => setVehicleColor(e.target.value)}
-                            placeholder="e.g. Pearl White"
-                            className="w-full bg-[#080E1C] border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white"
-                          />
-                        </div>
-                      </div>
-                      <div className="grid grid-cols-3 gap-2">
-                        <div>
-                          <label className="block text-[10px] text-slate-400 mb-0.5">Body Type</label>
-                          <select
-                            value={vehicleType}
-                            onChange={(e) => setVehicleType(e.target.value as any)}
-                            className="w-full bg-[#080E1C] border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white"
-                          >
-                            <option value="sedan">Sedan</option>
-                            <option value="suv">SUV</option>
-                            <option value="hatchback">Hatchback</option>
-                            <option value="ev_crossover">EV Crossover</option>
-                          </select>
-                        </div>
-                        <div>
-                          <label className="block text-[10px] text-slate-400 mb-0.5">Fuel</label>
-                          <select
-                            value={fuelType}
-                            onChange={(e) => setFuelType(e.target.value as any)}
-                            className="w-full bg-[#080E1C] border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white"
-                          >
-                            <option value="electric">Electric</option>
-                            <option value="petrol">Petrol</option>
-                            <option value="diesel">Diesel</option>
-                            <option value="cng">CNG</option>
-                          </select>
-                        </div>
-                        <div>
-                          <label className="block text-[10px] text-slate-400 mb-0.5">Total Seats</label>
-                          <select
-                            value={totalCapacity}
-                            onChange={(e) => setTotalCapacity(Number(e.target.value))}
-                            className="w-full bg-[#080E1C] border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white font-mono"
-                          >
-                            {[2, 3, 4, 5, 6].map((n) => (
-                              <option key={n} value={n}>
-                                {n} Seats
-                              </option>
-                            ))}
-                          </select>
-                        </div>
+                      <div>
+                        <label className="block text-[10px] text-slate-400 mb-0.5">
+                          Vehicle Registration Number *
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={registrationNumber}
+                          onChange={(e) => setRegistrationNumber(e.target.value)}
+                          placeholder="KA-04-AB-1234"
+                          className="w-full bg-[#080E1C] border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white font-mono"
+                        />
                       </div>
                     </div>
-                  )}
-                </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[10px] text-slate-400 mb-0.5">
+                          Vehicle Make &amp; Model *
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={vehicleModel}
+                          onChange={(e) => setVehicleModel(e.target.value)}
+                          placeholder="e.g. Tata Nexon EV"
+                          className="w-full bg-[#080E1C] border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] text-slate-400 mb-0.5">
+                          Vehicle Color
+                        </label>
+                        <input
+                          type="text"
+                          value={vehicleColor}
+                          onChange={(e) => setVehicleColor(e.target.value)}
+                          placeholder="e.g. Pearl White"
+                          className="w-full bg-[#080E1C] border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white"
+                        />
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2">
+                      <div>
+                        <label className="block text-[10px] text-slate-400 mb-0.5">Body Type</label>
+                        <select
+                          value={vehicleType}
+                          onChange={(e) => setVehicleType(e.target.value as any)}
+                          className="w-full bg-[#080E1C] border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white"
+                        >
+                          <option value="sedan">Sedan</option>
+                          <option value="suv">SUV</option>
+                          <option value="hatchback">Hatchback</option>
+                          <option value="ev_crossover">EV Crossover</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[10px] text-slate-400 mb-0.5">Fuel</label>
+                        <select
+                          value={fuelType}
+                          onChange={(e) => setFuelType(e.target.value as any)}
+                          className="w-full bg-[#080E1C] border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white"
+                        >
+                          <option value="electric">Electric</option>
+                          <option value="petrol">Petrol</option>
+                          <option value="diesel">Diesel</option>
+                          <option value="cng">CNG</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[10px] text-slate-400 mb-0.5">Total Seats</label>
+                        <select
+                          value={totalCapacity}
+                          onChange={(e) => setTotalCapacity(Number(e.target.value))}
+                          className="w-full bg-[#080E1C] border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white font-mono"
+                        >
+                          {[2, 3, 4, 5, 6].map((n) => (
+                            <option key={n} value={n}>
+                              {n} Seats
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+                )}
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
@@ -617,9 +655,17 @@ export const LoginModal: React.FC = () => {
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-500 hover:from-blue-500 hover:to-cyan-400 text-white font-bold text-xs transition-all shadow-md shadow-cyan-500/20 disabled:opacity-50 cursor-pointer flex items-center justify-center gap-2 mt-2"
+                  className={`w-full py-2.5 px-4 rounded-xl text-white font-bold text-xs transition-all shadow-md disabled:opacity-50 cursor-pointer flex items-center justify-center gap-2 mt-2 ${
+                    isDriverRole
+                      ? 'bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 shadow-emerald-500/20'
+                      : 'bg-gradient-to-r from-blue-600 to-cyan-500 hover:from-blue-500 hover:to-cyan-400 shadow-cyan-500/20'
+                  }`}
                 >
-                  {isSubmitting ? 'Creating Account...' : 'Create Commuter Account'}
+                  {isSubmitting
+                    ? 'Creating Account...'
+                    : isDriverRole
+                    ? 'Create Driver Account'
+                    : 'Create Passenger Account'}
                   <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               </form>

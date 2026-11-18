@@ -1,6 +1,7 @@
-import { Router, Request, Response } from 'express';
+import { Router } from 'express';
+import type { Request, Response } from 'express';
 import { db } from '../db.ts';
-import { getRequestUser, isStandardUser } from '../auth-utils.ts';
+import { getRequestUser, isDriver } from '../auth-utils.ts';
 
 export const driverRouter = Router();
 
@@ -11,11 +12,11 @@ const mapStatusCodeToHttp = (statusCode: string) => {
   return 400;
 };
 
-// Allow any authenticated standard user to attach/update their driving license & vehicle on their same user_id
+// Allow verified Driver accounts to register or update their driving license & vehicle
 driverRouter.post('/profile', (req: Request, res: Response) => {
   const authUser = getRequestUser(req);
-  if (!authUser || !isStandardUser(authUser)) {
-    return res.status(403).json({ error: 'Only commuter accounts can register a personal vehicle.' });
+  if (!authUser || !isDriver(authUser)) {
+    return res.status(403).json({ error: 'Only Driver accounts can manage a driver vehicle profile.' });
   }
 
   const {
@@ -92,11 +93,11 @@ driverRouter.post('/profile', (req: Request, res: Response) => {
   });
 });
 
-// Get driver's published rides (for any standard user acting as driver, or admin)
+// Get driver's published rides (for Driver accounts or Admin)
 driverRouter.get('/rides', (req: Request, res: Response) => {
   const authUser = getRequestUser(req);
-  if (!authUser || (!isStandardUser(authUser) && authUser.role !== 'admin')) {
-    return res.status(403).json({ error: 'Commuter authentication required.' });
+  if (!authUser || (!isDriver(authUser) && authUser.role !== 'admin')) {
+    return res.status(403).json({ error: 'Driver authentication required.' });
   }
 
   const driverId = authUser.role === 'admin' && req.query.driverId
@@ -121,11 +122,11 @@ driverRouter.get('/rides', (req: Request, res: Response) => {
   });
 });
 
-// Get individual booking requests for rides offered by this user
+// Get individual booking requests for rides offered by this driver
 driverRouter.get('/requests', (req: Request, res: Response) => {
   const authUser = getRequestUser(req);
-  if (!authUser || (!isStandardUser(authUser) && authUser.role !== 'admin')) {
-    return res.status(403).json({ error: 'Commuter authentication required.' });
+  if (!authUser || (!isDriver(authUser) && authUser.role !== 'admin')) {
+    return res.status(403).json({ error: 'Driver authentication required.' });
   }
 
   const driverId = authUser.role === 'admin' && req.query.driverId
@@ -144,7 +145,7 @@ driverRouter.get('/requests', (req: Request, res: Response) => {
 // Independent per-booking actions (NEVER batch-update other bookings)
 driverRouter.post('/bookings/:bookingId/accept', async (req: Request, res: Response) => {
   const authUser = getRequestUser(req);
-  if (!authUser || !isStandardUser(authUser)) {
+  if (!authUser || !isDriver(authUser)) {
     return res.status(403).json({ error: 'Driver authentication required.' });
   }
   const result = await db.acceptBooking({
@@ -159,7 +160,7 @@ driverRouter.post('/bookings/:bookingId/accept', async (req: Request, res: Respo
 
 driverRouter.post('/bookings/:bookingId/reject', async (req: Request, res: Response) => {
   const authUser = getRequestUser(req);
-  if (!authUser || !isStandardUser(authUser)) {
+  if (!authUser || !isDriver(authUser)) {
     return res.status(403).json({ error: 'Driver authentication required.' });
   }
   const result = await db.rejectBooking({
@@ -175,7 +176,7 @@ driverRouter.post('/bookings/:bookingId/reject', async (req: Request, res: Respo
 
 driverRouter.post('/bookings/:bookingId/complete', async (req: Request, res: Response) => {
   const authUser = getRequestUser(req);
-  if (!authUser || !isStandardUser(authUser)) {
+  if (!authUser || !isDriver(authUser)) {
     return res.status(403).json({ error: 'Driver authentication required.' });
   }
   const result = await db.completeBooking({
@@ -190,7 +191,7 @@ driverRouter.post('/bookings/:bookingId/complete', async (req: Request, res: Res
 
 driverRouter.post('/bookings/:bookingId/cancel', async (req: Request, res: Response) => {
   const authUser = getRequestUser(req);
-  if (!authUser || !isStandardUser(authUser)) {
+  if (!authUser || !isDriver(authUser)) {
     return res.status(403).json({ error: 'Driver authentication required.' });
   }
   const bookingId = Number(req.params.bookingId);
@@ -216,7 +217,7 @@ driverRouter.post('/bookings/:bookingId/cancel', async (req: Request, res: Respo
 // Unified status endpoint (accepts: accepted | confirmed | rejected | completed | cancelled)
 driverRouter.post('/requests/:bookingId/status', async (req: Request, res: Response) => {
   const authUser = getRequestUser(req);
-  if (!authUser || !isStandardUser(authUser)) {
+  if (!authUser || !isDriver(authUser)) {
     return res.status(403).json({ error: 'Driver authentication required.' });
   }
 
@@ -249,7 +250,7 @@ driverRouter.post('/requests/:bookingId/status', async (req: Request, res: Respo
 // Close/complete the ride container ONLY after individual bookings are resolved (NEVER mass-updates bookings!)
 driverRouter.post('/rides/:rideId/complete', (req: Request, res: Response) => {
   const authUser = getRequestUser(req);
-  if (!authUser || (!isStandardUser(authUser) && authUser.role !== 'admin')) {
+  if (!authUser || (!isDriver(authUser) && authUser.role !== 'admin')) {
     return res.status(403).json({ error: 'Driver authentication required.' });
   }
 
@@ -284,7 +285,7 @@ driverRouter.post('/rides/:rideId/complete', (req: Request, res: Response) => {
 // Cancel an entire active ride (if no completed bookings exist)
 driverRouter.post('/rides/:rideId/cancel', async (req: Request, res: Response) => {
   const authUser = getRequestUser(req);
-  if (!authUser || (!isStandardUser(authUser) && authUser.role !== 'admin')) {
+  if (!authUser || (!isDriver(authUser) && authUser.role !== 'admin')) {
     return res.status(403).json({ error: 'Driver authentication required.' });
   }
 
@@ -323,8 +324,8 @@ driverRouter.post('/rides/:rideId/cancel', async (req: Request, res: Response) =
 // Get driver earnings analytics + profile/vehicle + credit ledger
 driverRouter.get('/earnings', (req: Request, res: Response) => {
   const authUser = getRequestUser(req);
-  if (!authUser || (!isStandardUser(authUser) && authUser.role !== 'admin')) {
-    return res.status(403).json({ error: 'Commuter authentication required.' });
+  if (!authUser || (!isDriver(authUser) && authUser.role !== 'admin')) {
+    return res.status(403).json({ error: 'Driver authentication required.' });
   }
 
   const driverId = authUser.role === 'admin' && req.query.driverId

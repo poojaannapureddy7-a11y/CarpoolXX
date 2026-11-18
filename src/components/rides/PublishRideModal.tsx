@@ -13,7 +13,7 @@ interface PublishRideModalProps {
 export const PublishRideModal: React.FC<PublishRideModalProps> = ({ onClose, onSuccess }) => {
   const {
     user,
-    isStandardCommuter,
+    isDriver,
     hasDriverProfile,
     vehicle,
     refreshMe,
@@ -84,8 +84,8 @@ export const PublishRideModal: React.FC<PublishRideModalProps> = ({ onClose, onS
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user || !isStandardCommuter) {
-      setError('Please sign in or create a commuter account to offer rides.');
+    if (!user || !isDriver) {
+      setError('Please sign in or create a Driver account to offer rides.');
       return;
     }
 
@@ -121,7 +121,7 @@ export const PublishRideModal: React.FC<PublishRideModalProps> = ({ onClose, onS
     }
   };
 
-  if (!user || !isStandardCommuter) {
+  if (!user || !isDriver) {
     return (
       <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
         <div className="bg-[#0D1628] border border-slate-700 rounded-2xl max-w-md w-full p-6 shadow-2xl relative text-slate-200 space-y-5">
@@ -136,11 +136,11 @@ export const PublishRideModal: React.FC<PublishRideModalProps> = ({ onClose, onS
             <div className="w-12 h-12 rounded-xl bg-blue-500/15 border border-blue-500/30 text-blue-400 flex items-center justify-center mx-auto">
               <Car className="w-6 h-6" />
             </div>
-            <h3 className="text-lg font-bold text-white">Commuter Account Required</h3>
+            <h3 className="text-lg font-bold text-white">Driver Account Required</h3>
             <p className="text-xs text-slate-400 leading-relaxed">
               {user
-                ? `You are signed in as ${user.full_name} (${user.role}). Coordinator and Admin accounts cannot publish commuter rides.`
-                : 'Sign in with your commuter account or create one now to offer carpool rides across Bengaluru corridors.'}
+                ? `You are signed in as ${user.full_name} (${user.role}). Only dedicated Driver accounts can publish rides. Please sign in with a Driver account or register as a Driver.`
+                : 'Sign in with an existing Driver account or create a Driver account now to offer carpool rides across Bengaluru corridors.'}
             </p>
           </div>
 
@@ -149,21 +149,21 @@ export const PublishRideModal: React.FC<PublishRideModalProps> = ({ onClose, onS
               type="button"
               onClick={() => {
                 onClose();
-                openRegisterModal('user');
+                openRegisterModal('driver');
               }}
               className="flex-1 py-2.5 px-4 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-500 hover:from-blue-500 hover:to-cyan-400 text-white font-bold text-xs cursor-pointer"
             >
-              Create Commuter Account
+              Create Driver Account
             </button>
             <button
               type="button"
               onClick={() => {
                 onClose();
-                openLoginModal('user', 'login');
+                openLoginModal('driver', 'login');
               }}
               className="flex-1 py-2.5 px-4 rounded-xl bg-[#111D35] hover:bg-[#162544] border border-slate-700 text-slate-200 font-semibold text-xs cursor-pointer"
             >
-              Sign In
+              Sign In as Driver
             </button>
           </div>
         </div>
@@ -189,7 +189,7 @@ export const PublishRideModal: React.FC<PublishRideModalProps> = ({ onClose, onS
             </div>
             <h3 className="text-lg font-bold text-white">Register Your Vehicle to Publish Rides</h3>
             <p className="text-xs text-slate-400 mt-0.5">
-              Your single CarpoolX account handles both Passenger and Driver activity. Add your vehicle details once to offer rides anytime.
+              Complete your driving license and vehicle details once to publish rides on your Driver account.
             </p>
           </div>
 

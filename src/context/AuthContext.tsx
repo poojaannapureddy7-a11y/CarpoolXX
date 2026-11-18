@@ -2,17 +2,12 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 import { User, UserRole, PassengerProfile, DriverProfile, Vehicle, WalletLedgerEntry } from '../types';
 import { api, setApiAuthToken } from '../services/api.ts';
 
-export type CommuterMode = 'passenger' | 'driver';
-
 interface AuthContextType {
   user: User | null;
   role: UserRole | null;
-  isStandardCommuter: boolean;
+  isPassenger: boolean;
+  isDriver: boolean;
   hasDriverProfile: boolean;
-  activeMode: CommuterMode;
-  setActiveMode: (mode: CommuterMode) => void;
-  showActivityPicker: boolean;
-  setShowActivityPicker: (open: boolean) => void;
   passengerProfile: PassengerProfile | null;
   driverProfile: DriverProfile | null;
   vehicle: Vehicle | null;
@@ -36,7 +31,7 @@ interface AuthContextType {
   authModalMode: 'login' | 'register';
   setAuthModalMode: (mode: 'login' | 'register') => void;
   privilegedRoleTarget: 'coordinator' | 'admin' | null;
-  openRegisterModal: (targetRole?: 'user' | 'passenger' | 'driver') => void;
+  openRegisterModal: (targetRole?: 'passenger' | 'driver') => void;
   closeRegisterModal: () => void;
   isRegisterModalOpen: boolean;
   openSqlWorkbench: () => void;
@@ -46,22 +41,12 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
-const MODE_STORAGE_KEY = 'carpoolx_active_mode';
-
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
   const [passengerProfile, setPassengerProfile] = useState<PassengerProfile | null>(null);
   const [driverProfile, setDriverProfile] = useState<DriverProfile | null>(null);
   const [vehicle, setVehicle] = useState<Vehicle | null>(null);
   const [walletLedger, setWalletLedger] = useState<WalletLedgerEntry[]>([]);
-  const [activeMode, setActiveModeState] = useState<CommuterMode>(() => {
-    if (typeof window !== 'undefined') {
-      const saved = window.localStorage.getItem(MODE_STORAGE_KEY);
-      if (saved === 'driver' || saved === 'passenger') return saved;
-    }
-    return 'passenger';
-  });
-  const [showActivityPicker, setShowActivityPicker] = useState(false);
 
   const [token, setToken] = useState<string | null>(() =>
     typeof window !== 'undefined' ? window.localStorage.getItem('carpoolx_token') : null
@@ -75,18 +60,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [authModalMode, setAuthModalMode] = useState<'login' | 'register'>('login');
   const [isSqlWorkbenchOpen, setIsSqlWorkbenchOpen] = useState(false);
 
-  const isStandardCommuter = Boolean(
-    user && (user.role === 'user' || user.role === 'passenger' || user.role === 'driver')
-  );
+  const isPassenger = Boolean(user && user.role === 'passenger');
+  const isDriver = Boolean(user && user.role === 'driver');
   const hasDriverProfile = Boolean(driverProfile && vehicle);
   const canAccessDbmsStudio = Boolean(user && user.role === 'admin');
-
-  const setActiveMode = (mode: CommuterMode) => {
-    setActiveModeState(mode);
-    if (typeof window !== 'undefined') {
-      window.localStorage.setItem(MODE_STORAGE_KEY, mode);
-    }
-  };
 
   const applySession = (data: {
     user: User | null;
@@ -177,11 +154,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       setIsLoginModalOpen(false);
       setSelectedAuthRole(null);
-      if (res.user?.role !== 'coordinator' && res.user?.role !== 'admin') {
+      if (res.user?.role !== 'admin') {
         setIsSqlWorkbenchOpen(false);
-        setShowActivityPicker(true);
-      } else {
-        setShowActivityPicker(false);
       }
       return res.user;
     } finally {
@@ -203,7 +177,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       setIsLoginModalOpen(false);
       setSelectedAuthRole(null);
-      setShowActivityPicker(true);
+      setIsSqlWorkbenchOpen(false);
       return res.user;
     } finally {
       setIsLoading(false);
@@ -220,17 +194,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       token: null,
     });
     setSelectedAuthRole(null);
-    setShowActivityPicker(false);
     setIsSqlWorkbenchOpen(false);
   };
 
   const handleOpenLoginModal = (targetRole?: UserRole, initialMode: 'login' | 'register' = 'login') => {
     if (targetRole) {
-      const normalized = targetRole === 'passenger' || targetRole === 'driver' ? 'user' : targetRole;
-      setSelectedAuthRole(normalized);
+      setSelectedAuthRole(targetRole);
       setAuthModalStep('auth');
       setAuthModalMode(
-        normalized === 'coordinator' || normalized === 'admin' ? 'login' : initialMode
+        targetRole === 'coordinator' || targetRole === 'admin' ? 'login' : initialMode
       );
     } else {
       setSelectedAuthRole(null);
@@ -245,10 +217,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setSelectedAuthRole(null);
   };
 
-  const handleOpenRegisterModal = (_targetRole?: 'user' | 'passenger' | 'driver') => {
-    setSelectedAuthRole('user');
-    setAuthModalStep('auth');
-    setAuthModalMode('register');
+  const handleOpenRegisterModal = (targetRole?: 'passenger' | 'driver') => {
+    if (targetRole) {
+      setSelectedAuthRole(targetRole);
+      setAuthModalStep('auth');
+      setAuthModalMode('register');
+    } else {
+      setSelectedAuthRole(null);
+      setAuthModalStep('role_select');
+      setAuthModalMode('register');
+    }
     setIsLoginModalOpen(true);
   };
 
@@ -265,12 +243,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       value={{
         user,
         role: user?.role || null,
-        isStandardCommuter,
+        isPassenger,
+        isDriver,
         hasDriverProfile,
-        activeMode,
-        setActiveMode,
-        showActivityPicker,
-        setShowActivityPicker,
         passengerProfile,
         driverProfile,
         vehicle,

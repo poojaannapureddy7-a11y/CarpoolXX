@@ -1,4 +1,4 @@
-export type UserRole = 'user' | 'passenger' | 'driver' | 'admin' | 'coordinator';
+export type UserRole = 'passenger' | 'driver' | 'admin' | 'coordinator';
 
 export type BookingStatus = 'pending' | 'accepted' | 'rejected' | 'cancelled' | 'completed';
 
