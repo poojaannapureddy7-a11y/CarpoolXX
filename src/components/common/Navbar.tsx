@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Car, ChevronDown, UserCheck, LogOut, LayoutDashboard, Database } from 'lucide-react';
+import { Car, ChevronDown, UserCheck, LogOut, LayoutDashboard } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext.tsx';
 import { UserRole } from '../../types';
 import { DbStatusBadge } from './DbStatusBadge.tsx';
@@ -10,7 +10,7 @@ interface NavbarProps {
 }
 
 export const Navbar: React.FC<NavbarProps> = ({ currentView, onNavigate }) => {
-  const { user, role, switchRole, logout, openLoginModal, openRegisterModal, openSqlWorkbench } = useAuth();
+  const { user, role, switchRole, logout, openLoginModal, openRegisterModal } = useAuth();
   const [roleDropdownOpen, setRoleDropdownOpen] = useState(false);
 
   const roleLabels: Record<UserRole, string> = {
@@ -77,13 +77,6 @@ export const Navbar: React.FC<NavbarProps> = ({ currentView, onNavigate }) => {
             }`}
           >
             Bengaluru Corridors
-          </button>
-          <button
-            onClick={openSqlWorkbench}
-            className="flex items-center gap-1.5 text-slate-300 hover:text-cyan-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <Database className="w-3.5 h-3.5 text-cyan-400" />
-            DBMS Studio
           </button>
           {user && (
             <button

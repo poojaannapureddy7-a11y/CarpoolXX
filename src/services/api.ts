@@ -12,6 +12,16 @@ import {
 
 const BASE_URL = '/api';
 
+let currentAuthToken: string | null = 'carpoolx_token_8_demo';
+
+export const setApiAuthToken = (token: string | null) => {
+  currentAuthToken = token;
+};
+
+const getAuthHeaders = (): Record<string, string> => {
+  return currentAuthToken ? { Authorization: `Bearer ${currentAuthToken}` } : {};
+};
+
 export const api = {
   // Health & DB status
   getHealth: async () => {
@@ -20,7 +30,13 @@ export const api = {
   },
 
   getDbStatus: async () => {
-    const res = await fetch(`${BASE_URL}/admin/db-status`);
+    const res = await fetch(`${BASE_URL}/admin/db-status`, {
+      headers: getAuthHeaders(),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || 'Failed to fetch database status');
+    }
     return res.json();
   },
 
@@ -61,7 +77,9 @@ export const api = {
   },
 
   getMe: async () => {
-    const res = await fetch(`${BASE_URL}/auth/me`);
+    const res = await fetch(`${BASE_URL}/auth/me`, {
+      headers: getAuthHeaders(),
+    });
     return res.json();
   },
 
@@ -261,17 +279,26 @@ export const api = {
   executeSql: async (sql: string) => {
     const res = await fetch(`${BASE_URL}/admin/execute-sql`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
       body: JSON.stringify({ sql }),
     });
-    return res.json();
+    const json = await res.json();
+    if (!res.ok) {
+      throw new Error(json.error || 'SQL execution failed');
+    }
+    return json;
   },
 
   runTestSuite: async (): Promise<{ totalTests: number; passCount: number; failCount: number; results: TestCaseResult[] }> => {
     const res = await fetch(`${BASE_URL}/admin/run-test-suite`, {
       method: 'POST',
+      headers: getAuthHeaders(),
     });
-    return res.json();
+    const json = await res.json();
+    if (!res.ok) {
+      throw new Error(json.error || 'Test suite execution failed');
+    }
+    return json;
   },
 
   // Traffic

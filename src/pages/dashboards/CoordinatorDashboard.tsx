@@ -11,6 +11,7 @@ import {
   ShieldCheck,
   Send,
   Zap,
+  Database,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext.tsx';
 import { api } from '../../services/api.ts';
@@ -22,7 +23,7 @@ interface CoordinatorDashboardProps {
 }
 
 export const CoordinatorDashboard: React.FC<CoordinatorDashboardProps> = ({ onNavigateHome = () => {} }) => {
-  const { user } = useAuth();
+  const { user, openSqlWorkbench } = useAuth();
 
   if (!user || user.role !== 'coordinator') {
     return <PrivilegedAuthGate requiredRole="coordinator" onNavigateHome={onNavigateHome} />;
@@ -113,13 +114,22 @@ export const CoordinatorDashboard: React.FC<CoordinatorDashboardProps> = ({ onNa
           </p>
         </div>
 
-        <button
-          onClick={() => setActiveTab('matching')}
-          className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-500 hover:from-blue-500 hover:to-cyan-400 text-white font-bold text-xs transition-all shadow-md shadow-cyan-500/20 cursor-pointer flex items-center gap-2 self-start sm:self-auto"
-        >
-          <Compass className="w-4 h-4" />
-          <span>Launch Spatial Matcher</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-3 self-start sm:self-auto">
+          <button
+            onClick={openSqlWorkbench}
+            className="px-4 py-2.5 rounded-xl bg-[#111D35] hover:bg-[#162544] border border-cyan-500/40 text-cyan-300 font-semibold text-xs transition-colors cursor-pointer flex items-center gap-2"
+          >
+            <Database className="w-3.5 h-3.5 text-cyan-400" />
+            <span>Launch DBMS Studio</span>
+          </button>
+          <button
+            onClick={() => setActiveTab('matching')}
+            className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-500 hover:from-blue-500 hover:to-cyan-400 text-white font-bold text-xs transition-all shadow-md shadow-cyan-500/20 cursor-pointer flex items-center gap-2"
+          >
+            <Compass className="w-4 h-4" />
+            <span>Launch Spatial Matcher</span>
+          </button>
+        </div>
       </div>
 
       {actionSuccess && (

@@ -3,6 +3,27 @@ import { db } from '../db.ts';
 
 export const adminRouter = Router();
 
+const getRequestUser = (req: Request) => {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.includes('carpoolx_token_')) return null;
+  const tokenValue = authHeader.replace(/^Bearer\s+/i, '').trim();
+  const parts = tokenValue.split('_');
+  if (parts.length < 3 || isNaN(Number(parts[2]))) return null;
+  const userId = Number(parts[2]);
+  return db.users.find((u) => u.user_id === userId) || null;
+};
+
+const requireDbmsStudioAccess = (req: Request, res: Response): boolean => {
+  const user = getRequestUser(req);
+  if (!user || (user.role !== 'coordinator' && user.role !== 'admin')) {
+    res.status(403).json({
+      error: 'Access denied. DBMS Studio is restricted to Coordinator and Administrator roles only.',
+    });
+    return false;
+  }
+  return true;
+};
+
 // System KPIs
 adminRouter.get('/stats', (req: Request, res: Response) => {
   const totalUsers = db.users.length;
@@ -159,8 +180,10 @@ adminRouter.get('/reports/:type', (req: Request, res: Response) => {
   });
 });
 
-// Interactive SQL runner for presentation
+// Interactive SQL runner for presentation (Coordinator & Admin only)
 adminRouter.post('/execute-sql', async (req: Request, res: Response) => {
+  if (!requireDbmsStudioAccess(req, res)) return;
+
   const { sql } = req.body;
   if (!sql || typeof sql !== 'string') {
     return res.status(400).json({ error: 'SQL query text is required.' });
@@ -266,8 +289,10 @@ adminRouter.post('/execute-sql', async (req: Request, res: Response) => {
   });
 });
 
-// Run 22 test cases
+// Run 22 test cases (Coordinator & Admin only)
 adminRouter.post('/run-test-suite', async (req: Request, res: Response) => {
+  if (!requireDbmsStudioAccess(req, res)) return;
+
   const results = await db.runTestSuite();
   const passCount = results.filter((r) => r.status === 'PASS').length;
   res.json({
@@ -278,8 +303,10 @@ adminRouter.post('/run-test-suite', async (req: Request, res: Response) => {
   });
 });
 
-// Get Database status and recent queries stream
+// Get Database status and recent queries stream (Coordinator & Admin only)
 adminRouter.get('/db-status', (req: Request, res: Response) => {
+  if (!requireDbmsStudioAccess(req, res)) return;
+
   res.json({
     isConnectedToMysql: db.isConnectedToMysql,
     mysqlErrorMessage: db.mysqlErrorMessage,

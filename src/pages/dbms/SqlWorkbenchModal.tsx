@@ -18,7 +18,7 @@ import { api } from '../../services/api.ts';
 import { TestCaseResult } from '../../types';
 
 export const SqlWorkbenchModal: React.FC = () => {
-  const { isSqlWorkbenchOpen, closeSqlWorkbench } = useAuth();
+  const { isSqlWorkbenchOpen, closeSqlWorkbench, canAccessDbmsStudio } = useAuth();
   const [activeTab, setActiveTab] = useState<'console' | 'views' | 'transactions' | 'testsuite' | 'schema'>('console');
   
   // Console state
@@ -48,12 +48,12 @@ export const SqlWorkbenchModal: React.FC = () => {
   const [dbTelemetry, setDbTelemetry] = useState<any>(null);
 
   useEffect(() => {
-    if (isSqlWorkbenchOpen) {
+    if (isSqlWorkbenchOpen && canAccessDbmsStudio) {
       api.getDbStatus().then((d) => setDbTelemetry(d)).catch(() => {});
     }
-  }, [isSqlWorkbenchOpen]);
+  }, [isSqlWorkbenchOpen, canAccessDbmsStudio]);
 
-  if (!isSqlWorkbenchOpen) return null;
+  if (!isSqlWorkbenchOpen || !canAccessDbmsStudio) return null;
 
   const handleExecuteSql = async () => {
     setIsExecuting(true);

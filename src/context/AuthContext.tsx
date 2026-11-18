@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { User, UserRole } from '../types';
-import { api } from '../services/api.ts';
+import { api, setApiAuthToken } from '../services/api.ts';
 
 interface AuthContextType {
   user: User | null;
@@ -8,6 +8,7 @@ interface AuthContextType {
   token: string | null;
   isAuthenticated: boolean;
   isLoading: boolean;
+  canAccessDbmsStudio: boolean;
   login: (email: string, pass: string) => Promise<void>;
   logout: () => void;
   switchRole: (newRole: UserRole) => Promise<void>;
@@ -48,6 +49,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isRegisterModalOpen, setIsRegisterModalOpen] = useState(false);
   const [isSqlWorkbenchOpen, setIsSqlWorkbenchOpen] = useState(false);
 
+  const canAccessDbmsStudio = Boolean(user && (user.role === 'coordinator' || user.role === 'admin'));
+
+  useEffect(() => {
+    setApiAuthToken(token);
+  }, [token]);
+
+  useEffect(() => {
+    if (!canAccessDbmsStudio && isSqlWorkbenchOpen) {
+      setIsSqlWorkbenchOpen(false);
+    }
+  }, [canAccessDbmsStudio, isSqlWorkbenchOpen]);
+
   useEffect(() => {
     // Attempt to verify session
     api.getMe()
@@ -61,19 +74,25 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setIsLoading(true);
     try {
       const res = await api.login(email, pass);
+      setApiAuthToken(res.token);
       setUser(res.user);
       setToken(res.token);
       setIsLoginModalOpen(false);
       setPrivilegedRoleTarget(null);
+      if (res.user?.role !== 'coordinator' && res.user?.role !== 'admin') {
+        setIsSqlWorkbenchOpen(false);
+      }
     } finally {
       setIsLoading(false);
     }
   };
 
   const logout = () => {
+    setApiAuthToken(null);
     setUser(null);
     setToken(null);
     setPrivilegedRoleTarget(null);
+    setIsSqlWorkbenchOpen(false);
   };
 
   const switchRole = async (newRole: UserRole) => {
@@ -81,8 +100,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const res = await api.switchRole(newRole);
       if (res.user) {
+        setApiAuthToken(res.token);
         setUser(res.user);
         setToken(res.token);
+        if (res.user.role !== 'coordinator' && res.user.role !== 'admin') {
+          setIsSqlWorkbenchOpen(false);
+        }
       }
     } finally {
       setIsLoading(false);
@@ -99,6 +122,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setPrivilegedRoleTarget(null);
   };
 
+  const handleOpenSqlWorkbench = () => {
+    if (!canAccessDbmsStudio) return;
+    setIsSqlWorkbenchOpen(true);
+  };
+
   return (
     <AuthContext.Provider
       value={{
@@ -107,6 +135,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         token,
         isAuthenticated: Boolean(user),
         isLoading,
+        canAccessDbmsStudio,
         login,
         logout,
         switchRole,
@@ -117,7 +146,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         openRegisterModal: () => setIsRegisterModalOpen(true),
         closeRegisterModal: () => setIsRegisterModalOpen(false),
         isRegisterModalOpen,
-        openSqlWorkbench: () => setIsSqlWorkbenchOpen(true),
+        openSqlWorkbench: handleOpenSqlWorkbench,
         closeSqlWorkbench: () => setIsSqlWorkbenchOpen(false),
         isSqlWorkbenchOpen,
       }}

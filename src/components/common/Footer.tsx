@@ -1,9 +1,9 @@
 import React from 'react';
-import { Car, Github, ShieldCheck, Database, GitBranch } from 'lucide-react';
+import { Car, ShieldCheck, Database } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext.tsx';
 
 export const Footer: React.FC = () => {
-  const { openSqlWorkbench } = useAuth();
+  const { openSqlWorkbench, canAccessDbmsStudio } = useAuth();
 
   return (
     <footer className="bg-[#060A14] border-t border-slate-800/80 text-slate-400 text-xs py-12 px-6">
@@ -18,17 +18,12 @@ export const Footer: React.FC = () => {
             </span>
           </div>
           <p className="text-slate-400 text-xs leading-relaxed">
-            Move Together. Go Further. Intelligent database-driven carpooling platform engineered for Bengaluru commuters.
+            Move Together. Go Further. Intelligent carpooling platform engineered for Bengaluru commuters.
           </p>
           <div className="pt-2 flex items-center gap-3 text-slate-400">
-            <span className="flex items-center gap-1.5 font-mono text-[11px] text-cyan-300">
-              <Database className="w-3.5 h-3.5" />
-              MySQL 8.0 · InnoDB
-            </span>
-            <span className="text-slate-600">·</span>
             <span className="flex items-center gap-1.5 font-mono text-[11px] text-slate-300">
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-              ACID Safe
+              Verified Corporate Network
             </span>
           </div>
         </div>
@@ -54,19 +49,31 @@ export const Footer: React.FC = () => {
           </ul>
         </div>
 
-        <div>
-          <h4 className="text-white font-semibold text-xs tracking-wider uppercase mb-3">Academic DBMS Showcase</h4>
-          <p className="text-slate-400 text-xs mb-3">
-            Includes live schema definitions, 3NF normalization, views, procedures, and 22 verified DBMS test cases.
-          </p>
-          <button
-            onClick={openSqlWorkbench}
-            className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-[#0D1628] hover:bg-[#111D35] border border-cyan-500/30 text-cyan-300 text-xs font-medium transition-colors cursor-pointer"
-          >
-            <Database className="w-3.5 h-3.5 text-cyan-400" />
-            Launch SQL Studio & Test Suite
-          </button>
-        </div>
+        {canAccessDbmsStudio ? (
+          <div>
+            <h4 className="text-white font-semibold text-xs tracking-wider uppercase mb-3">DBMS Studio</h4>
+            <p className="text-slate-400 text-xs mb-3">
+              Restricted to Coordinator & Administrator roles. Includes SQL console, relational views, transaction simulator, and 22 test cases.
+            </p>
+            <button
+              onClick={openSqlWorkbench}
+              className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-[#0D1628] hover:bg-[#111D35] border border-cyan-500/30 text-cyan-300 text-xs font-medium transition-colors cursor-pointer"
+            >
+              <Database className="w-3.5 h-3.5 text-cyan-400" />
+              Launch DBMS Studio
+            </button>
+          </div>
+        ) : (
+          <div>
+            <h4 className="text-white font-semibold text-xs tracking-wider uppercase mb-3">Commuter Safety</h4>
+            <ul className="space-y-2 text-slate-400">
+              <li>Verified Tech Park Badges</li>
+              <li>Real-Time Route Waypoints</li>
+              <li>Instant Seat Confirmation</li>
+              <li>24/7 Coordinator Escalation</li>
+            </ul>
+          </div>
+        )}
       </div>
 
       <div className="max-w-7xl mx-auto pt-6 border-t border-slate-800/60 flex flex-col sm:flex-row items-center justify-between gap-4 text-[11px] text-slate-500">

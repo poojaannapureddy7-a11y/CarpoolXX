@@ -103,7 +103,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigateHome =
             className="px-4 py-2.5 rounded-xl bg-[#111D35] hover:bg-[#162544] border border-cyan-500/40 text-cyan-300 font-semibold text-xs transition-colors cursor-pointer flex items-center gap-2"
           >
             <Database className="w-3.5 h-3.5 text-cyan-400" />
-            <span>Launch SQL Workbench</span>
+            <span>Launch DBMS Studio</span>
           </button>
         </div>
       </div>

@@ -14,7 +14,7 @@ interface LandingPageProps {
 }
 
 export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate, onOpenPublishModal }) => {
-  const { openSqlWorkbench } = useAuth();
+  const { openSqlWorkbench, canAccessDbmsStudio } = useAuth();
 
   const handleHeroSearch = (origin: string, destination: string, seats: number) => {
     onNavigate('explore', { origin, destination, seats });
@@ -107,13 +107,15 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate, onOpenPubl
               <span>Explore Active Rides</span>
               <ArrowRight className="w-4 h-4" />
             </button>
-            <button
-              onClick={openSqlWorkbench}
-              className="px-6 py-3 rounded-xl bg-[#111D35] hover:bg-[#162544] border border-slate-700 text-slate-200 hover:text-white font-semibold text-sm transition-all cursor-pointer flex items-center gap-2"
-            >
-              <Database className="w-4 h-4 text-cyan-400" />
-              <span>Launch DBMS Studio</span>
-            </button>
+            {canAccessDbmsStudio && (
+              <button
+                onClick={openSqlWorkbench}
+                className="px-6 py-3 rounded-xl bg-[#111D35] hover:bg-[#162544] border border-slate-700 text-slate-200 hover:text-white font-semibold text-sm transition-all cursor-pointer flex items-center gap-2"
+              >
+                <Database className="w-4 h-4 text-cyan-400" />
+                <span>Launch DBMS Studio</span>
+              </button>
+            )}
           </div>
         </div>
       </section>
